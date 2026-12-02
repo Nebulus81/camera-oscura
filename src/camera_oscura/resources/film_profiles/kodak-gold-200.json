@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "id": "kodak-gold-200",
+  "name": "Kodak Gold 200",
+  "manufacturer": "Kodak",
+  "process": "C-41",
+  "iso": 200,
+  "calibrated": false,
+  "notes": "Provisional: same values as Generic C-41 until it is calibrated on real Kodak Gold 200 scans.",
+  "inversion": {
+    "film_gamma": 0.6
+  },
+  "color": {
+    "matrix": [
+      [1.0, 0.0, 0.0],
+      [0.0, 1.0, 0.0],
+      [0.0, 0.0, 1.0]
+    ]
+  }
+}

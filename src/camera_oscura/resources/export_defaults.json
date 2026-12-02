@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "notes": "Valori di partenza dell'export. JPEG: nitidezza leggera nostra (e' un file finito). TIFF e DNG: nessuna nitidezza nostra (nel DNG resta la predefinita di Lightroom: crs:Sharpness non si scrive). Riduzione rumore a 0 ovunque: nel DNG azzera anche il 25 sul colore che Lightroom mette di default ai RAW, cosi' la grana resta intatta. crs:LensProfileEnable 0 = correzione del profilo obiettivo spenta (con Make/Model della fotocamera a pellicola Lightroom non deve proporre profili sbagliati).",
+  "jpeg": {
+    "quality": {"low": 60, "medium": 80, "high": 92},
+    "default_quality": "high",
+    "sharpening": {"radius_px": 0.8, "amount": 0.35}
+  },
+  "dng": {
+    "xmp": {"crs:LuminanceSmoothing": 0, "crs:ColorNoiseReduction": 0, "crs:LensProfileEnable": 0}
+  }
+}

@@ -1,0 +1,37 @@
+/* Token dei temi dell'interfaccia "Provino" (i temi dell'app li usano; i test controllano che coincidano).
+   Caratteri: gli stessi TTF dell'app (licenza OFL) in src/camera_oscura/resources/fonts.
+   Token: i 21 dei due temi dell'app (resources/themes, uguali a mockup.css) più quelli
+   per il contrasto:
+   --edge      bordo dei controlli ≥ 3:1 su panel/raised/canvas (line2 resta per i separatori)
+   --ok-text   verde per i TESTI (nel chiaro "ok" come testo è 3,7:1)
+   --hover-bg / --hover-ink  pulsante con il mouse sopra: pieno arancione, testo a contrasto
+   --paper / --neutral  carta del provino e grigio neutro
+   --film-accent  contorno del fotogramma corrente SULLA pellicola nera (nel chiaro l'arancione scuro sul nero non si vede) */
+@font-face { font-family:'Fraunces'; font-weight:600; src:url('../../../src/camera_oscura/resources/fonts/Fraunces9pt-SemiBold.ttf'); }
+@font-face { font-family:'IBM Plex Sans'; font-weight:400; src:url('../../../src/camera_oscura/resources/fonts/IBMPlexSans-Regular.ttf'); }
+@font-face { font-family:'IBM Plex Sans'; font-weight:500; src:url('../../../src/camera_oscura/resources/fonts/IBMPlexSans-Medium.ttf'); }
+@font-face { font-family:'IBM Plex Sans'; font-weight:600; src:url('../../../src/camera_oscura/resources/fonts/IBMPlexSans-SemiBold.ttf'); }
+@font-face { font-family:'IBM Plex Mono'; font-weight:400; src:url('../../../src/camera_oscura/resources/fonts/IBMPlexMono-Regular.ttf'); }
+@font-face { font-family:'IBM Plex Mono'; font-weight:500; src:url('../../../src/camera_oscura/resources/fonts/IBMPlexMono-Medium.ttf'); }
+@font-face { font-family:'Archivo'; font-weight:100 900; font-stretch:62% 125%; src:url('../../../src/camera_oscura/resources/fonts/Archivo[wdth,wght].ttf'); }
+
+.dark {
+  --menubar:#0b0a08; --top:#1a1712; --panel:#15120e; --canvas:#24221e; --raised:#25211b;
+  --hover:#2f2a23; --line:#2b261f; --line2:#3a342b;
+  --text:#ece5d8; --text2:#a69d8d; --text3:#6f675b;
+  --accent:#e8913c; --accent-ink:#1b1209; --accent-soft:rgba(232,145,60,.14);
+  --pick:#d9412e; --wax-white:#f1e8d6; --wax-red:#d6452f; --warn:#e3b04b; --ok:#8fb26a;
+  --film:#0c0b09; --hole:#2f2c27; --tipbg:#1f1b16;
+  --edge:#7d7363; --ok-text:#8fb26a; --hover-bg:#e8913c; --hover-ink:#1b1209;
+  --paper:#1c1914; --neutral:#2b2925; --film-accent:#e8913c;
+}
+.light {
+  --menubar:#e2dbcf; --top:#f2ede4; --panel:#f8f5ef; --canvas:#e8e3d9; --raised:#ffffff;
+  --hover:#ece6db; --line:#ddd5c7; --line2:#cfc6b6;
+  --text:#231e17; --text2:#675e50; --text3:#9a9183;
+  --accent:#a95416; --accent-ink:#ffffff; --accent-soft:rgba(169,84,22,.12);
+  --pick:#cc3524; --wax-white:#f1e8d6; --wax-red:#d6452f; --warn:#8f6410; --ok:#5f8a3a;
+  --film:#14120f; --hole:#fbf8f2; --tipbg:#ffffff;
+  --edge:#827868; --ok-text:#4a6f2c; --hover-bg:#a95416; --hover-ink:#ffffff;
+  --paper:#fffdf8; --neutral:#9a958c; --film-accent:#e8913c;
+}

@@ -1,0 +1,57 @@
+# La "carta d'identità" del progetto: nome, versione e librerie necessarie.
+# pip legge questo file quando installa il progetto nell'ambiente virtuale.
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "camera-oscura"
+version = "0.1.0"
+description = "Turn film negative scans made with a digital camera into files ready for Lightroom."
+readme = "README.md"
+requires-python = ">=3.11"
+authors = [{ name = "Marco Duranti" }]
+# Codice GPL-3.0-or-later; design (docs/design, icona, cornice) CC BY-NC-ND 4.0: LICENSE-DESIGN.md
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE", "LICENSE-DESIGN.md", "THIRD_PARTY_NOTICES.md"]
+
+# Librerie che servono all'app per funzionare
+dependencies = [
+    "PySide6>=6.8",     # interfaccia grafica Qt
+    "rawpy>=0.24",      # lettura dei RAW tramite LibRaw
+    "numpy>=2.0",       # calcoli sulle immagini
+    "tifffile>=2024.1", # scrittura TIFF 16 bit e DNG
+    "Pillow>=11.0",     # scrittura JPEG con profilo colore e metadati
+    # Geometria (ricampionamento, contorni). Versione "headless": senza la sua
+    # interfaccia Qt, che andrebbe in conflitto con PySide6. Licenza Apache 2.0.
+    "opencv-python-headless>=4.10",
+]
+
+# Strumenti che servono solo a chi sviluppa (non finiscono nell'app)
+[project.urls]
+Homepage = "https://github.com/Nebulus81/camera-oscura"
+Repository = "https://github.com/Nebulus81/camera-oscura.git"
+Issues = "https://github.com/Nebulus81/camera-oscura/issues"
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8",        # test automatici
+]
+# Solo per costruire l'eseguibile e l'installer (packaging/build.ps1)
+build = [
+    "pyinstaller>=6.10",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+camera_oscura = ["resources/**/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# un test fermo oltre 20 minuti: pytest scrive nel log dove si è fermato (faulthandler, incluso in pytest)
+faulthandler_timeout = 1200
+markers = ["slow: test lunghi (trascinamenti veri, rullini interi); durante il lavoro -m \"not slow\", tutti prima del commit",
+           "modal_limit(seconds): limite della guardia delle finestre modali per un test (di partenza 15 s)"]

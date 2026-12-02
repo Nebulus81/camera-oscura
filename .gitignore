@@ -1,0 +1,49 @@
+# Python: ambiente virtuale e cache
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+
+# File generati dalla creazione dei pacchetti (packaging/build.ps1)
+build/
+dist/
+release/
+
+# Chiavi di firma (minisign): mai nel repository
+minisign.key
+*.key
+*.sec
+.minisign/
+
+# File di prova e uscite locali
+test_data/
+output/
+
+# Immagini, caratteri e PDF del design che non fanno parte del repository
+docs/design/**/img/
+docs/design/**/fonts/
+docs/design/**/*.pdf
+# Cornici pellicola: nel repository solo quella standard
+src/camera_oscura/resources/film_frames/*.png
+!src/camera_oscura/resources/film_frames/standard.png
+
+# File RAW: mai nel repository, ovunque si trovino
+*.raf
+*.cr3
+*.cr2
+*.nef
+*.arw
+*.dng
+*.orf
+*.rw2
+*.pef
+
+# Editor
+.vscode/
+.idea/
+
+# File di sistema
+Thumbs.db
+desktop.ini
+.DS_Store

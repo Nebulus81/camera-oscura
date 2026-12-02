@@ -1,0 +1,21 @@
+# I file di testo vengono salvati nel repository con "a capo" uniformi
+* text=auto
+
+# Immagini, documenti e profili colore sono binari: Git non deve toccarli
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.tif binary
+*.tiff binary
+*.ico binary
+*.icc binary
+*.icm binary
+*.pdf binary
+*.qm binary
+
+# I file .bat di Windows vogliono gli "a capo" CRLF anche nel repository
+*.bat text eol=crlf
+
+# Script di Windows (PowerShell, Inno Setup): "a capo" CRLF
+*.ps1 text eol=crlf
+*.iss text eol=crlf

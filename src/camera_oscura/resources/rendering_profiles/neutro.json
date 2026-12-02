@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "id": "neutro",
+  "name": "Neutro (Camera Oscura)",
+  "label": "Neutro",
+  "default": true,
+  "copyright": "Camera Oscura",
+  "notes": "House rendering profile: a gentle tone curve only (no colour changes). Points are (input, output) in stops from middle grey; the white point (1.0 -> 1.0) is added automatically. Lifts middle grey by 0.5 stop, contrast 1.15 around grey, soft shoulder up to white.",
+  "tone_curve": {
+    "unit": "stops",
+    "points": [
+      [-7.0, -7.475],
+      [-4.0, -4.025],
+      [-2.0, -1.725],
+      [-0.5, 0.0],
+      [0.0, 0.543],
+      [0.5, 1.027],
+      [1.0, 1.458],
+      [1.5, 1.842],
+      [2.0, 2.184]
+    ]
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "id": "generic-c41",
+  "name": "Generic C-41",
+  "manufacturer": "",
+  "process": "C-41",
+  "iso": null,
+  "calibrated": false,
+  "notes": "Average values for colour negative film. If a profile for the film you actually used is available, choose that one instead.",
+  "inversion": {
+    "film_gamma": 0.6
+  },
+  "color": {
+    "matrix": [
+      [1.0, 0.0, 0.0],
+      [0.0, 1.0, 0.0],
+      [0.0, 0.0, 1.0]
+    ]
+  }
+}
