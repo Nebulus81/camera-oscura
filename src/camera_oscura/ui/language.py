@@ -75,6 +75,9 @@ def restart_command() -> tuple[str, list[str]]:
 
 
 def start_again() -> bool:
-    """Avvia una nuova copia dell'app (a finestra già chiusa e catalogo chiuso)."""
+    """Avvia una nuova copia dell'app (a finestra già chiusa e catalogo chiuso). Prima lascia il
+    blocco dell'istanza unica: la copia nuova parte mentre questa sta ancora uscendo."""
+    from camera_oscura.ui import single_instance
+    single_instance.release()
     program, arguments = restart_command()
     return QProcess.startDetached(program, arguments)[0]

@@ -24,7 +24,7 @@ from pathlib import Path
 
 import numpy as np
 from PySide6.QtCore import QCoreApplication, QEvent, QSettings, QSize, Qt
-from PySide6.QtGui import QImage, QPalette, QPixmap
+from PySide6.QtGui import QImage, QImageReader, QPalette, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel,
     QLineEdit, QMessageBox, QProgressBar, QPushButton, QRadioButton, QScrollArea, QSpinBox, QToolButton,
@@ -37,6 +37,7 @@ from camera_oscura.core.export.files import SPACE_ADOBE_RGB, SPACE_SRGB
 from camera_oscura.core.export.film_frame import (
     ERR_FORMAT, ERR_NO_HOLES, ERR_NO_WINDOW, ERR_TOO_SMALL, ERR_TRANSPARENT, FilmFrame, FilmFrameError,
     apply_film_frame, builtin_available, builtin_film_frame, frame_data, load_film_frame, scaled,
+    user_frame_mismatch,
 )
 from camera_oscura.core.export.files import ExportError
 from camera_oscura.core.export.frame_export import (
@@ -50,6 +51,7 @@ from camera_oscura.ui.prefs import pref_bool
 from camera_oscura.ui.themes.theme import svg_icon
 from camera_oscura.ui.widgets.notes import step_title, warning_box
 from camera_oscura.ui.widgets.segments import equal_segments
+from camera_oscura.ui.window_place import fit_dialog
 
 SCOPE_CURRENT, SCOPE_SELECTED, SCOPE_PICKED, SCOPE_ROLL = "current", "selected", "picked", "roll"
 SCOPES = (SCOPE_CURRENT, SCOPE_SELECTED, SCOPE_PICKED, SCOPE_ROLL)
@@ -366,6 +368,14 @@ class ExportDialog(QDialog):
         self.border_error.setObjectName("fieldError")
         self.border_error.setWordWrap(True)
         b.addWidget(self.border_error)
+        # Cornice dell'utente con proporzioni diverse dalle foto (resta com'è): avviso
+        # sempre visibile finché vale, non un suggerimento al passaggio del mouse
+        self.border_shape_warning = warning_box(self.tr(
+            "Your border has a different shape from some of these photos (for example square or "
+            "panoramic): it stays as it is, with more black around those photos."), lambda: None)
+        self.border_shape_warning.ok.hide()
+        self.border_shape_warning.hide()
+        b.addWidget(self.border_shape_warning)
         # Testo vuoto di partenza: il nome della pellicola è solo un suggerimento
         self.border_text = QLineEdit("")
         self.border_text.setMaxLength(frame_data().max_chars)
@@ -617,6 +627,7 @@ class ExportDialog(QDialog):
             size = QSize(max(START_W, self.minimumWidth()), height)
         self.resize(min(size.width(), screen.width()), max(self.minimumHeight(), min(size.height(),
                                                                                    int(screen.height() * 0.9))))
+        fit_dialog(self)  # schermi stretti: minimo (600 px di altezza) compreso
 
     def done(self, result: int) -> None:
         self.prefs.setValue(KEY + "size", self.size())  # la misura scelta trascinando i bordi
@@ -807,6 +818,7 @@ class ExportDialog(QDialog):
             self.border_error.setText(self.tr("Choose an image for your border."))
         if not custom:
             self.border_error.setText("")
+        self.border_shape_warning.setVisible(custom and self.jpeg_wanted() and self._border_mismatch())
         self.update_preview()
         self._scope_labels()
         formats = self.options().formats()
@@ -842,6 +854,18 @@ class ExportDialog(QDialog):
             self.count_hint.setText(self.tr("Choose the destination folder."))
         else:
             self.count_hint.setText("")
+
+    def _border_mismatch(self) -> bool:
+        """Qualche foto del lotto (dalla sua miniatura, già nel verso e col ritaglio) ha proporzioni
+        diverse dalla zona nera della cornice dell'utente."""
+        if self.custom_frame is None:
+            return False
+        for name in self.names():
+            path = self._thumbnail(name)
+            size = QImageReader(str(path)).size() if path is not None else None
+            if size is not None and size.isValid() and min(size.width(), size.height()) > 0 and                     user_frame_mismatch(self.custom_frame, size.height(), size.width()):
+                return True
+        return False
 
     def _thumbnail(self, name: str) -> Path | None:
         path = self.thumbnail_of(name) if self.thumbnail_of is not None else None
@@ -916,7 +940,10 @@ class ExportDialog(QDialog):
         if frame is not None:
             if id(frame) not in self._small_frames:  # tenere la cornice tiene valido il suo id
                 self._small_frames[id(frame)] = (frame, scaled(frame, PREVIEW_FRAME_SIDE))
-            photo = np.ascontiguousarray(apply_film_frame(photo, self._small_frames[id(frame)][1], text, font))
+            try:
+                photo = np.ascontiguousarray(apply_film_frame(photo, self._small_frames[id(frame)][1], text, font))
+            except FilmFrameError:
+                pass  # proporzioni assurde o foto minuscola: l'esportazione lo dirà per quella foto
         image = QImage(photo.data, photo.shape[1], photo.shape[0], photo.strides[0], QImage.Format_RGB888)
         return QPixmap.fromImage(image).scaled(PREVIEW_W, PREVIEW_H, Qt.KeepAspectRatio, Qt.SmoothTransformation)
 

@@ -1,0 +1,29 @@
+# Il motore in Rust di Camera Oscura: un solo crate, un solo modulo compilato (camera_oscura_rs),
+# un file Rust per ogni funzione. Python lo usa solo tramite core/native.py, che controlla la
+# versione dell'interfaccia e ricade sempre sulla versione Python.
+# Compilazione: .venv\Scripts\python.exe scripts\build_rust.py
+[package]
+name = "camera_oscura_rs"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+
+[lib]
+name = "camera_oscura_rs"
+crate-type = ["cdylib"]
+
+[dependencies]
+# abi3-py311: lo stesso file compilato vale per ogni Python dal 3.11 in su
+pyo3 = { version = "0.30.1", features = ["abi3-py311"] }
+# immagini tra Python e Rust come array numpy (lette senza copia, risultato in un array nuovo)
+numpy = "0.30.0"
+# righe d'arrivo calcolate in parallelo (ogni riga è indipendente: il risultato non cambia)
+rayon = "1"
+# quanti sono i core FISICI: il gruppo di thread della riduzione ne usa tanti quanti loro
+num_cpus = "1.17"
+
+[profile.release]
+# un panic diventa un'eccezione Python (PanicException): core/native.py la cattura e ricade su
+# Python; con "abort" il processo cadrebbe
+panic = "unwind"

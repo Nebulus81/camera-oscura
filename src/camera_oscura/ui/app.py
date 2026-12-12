@@ -5,21 +5,18 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QObject, QSettings, Qt
+from PySide6.QtCore import QEvent, QObject, QSettings, Qt, QTimer
 from PySide6.QtGui import QFont, QIcon
 from PySide6.QtWidgets import QAbstractItemView, QAbstractScrollArea, QAbstractSpinBox, QApplication, QComboBox, QWidget
 
+from camera_oscura.ui.event_router import route_events
 from camera_oscura.ui.language import chosen_language, install_translation, start_again
 from camera_oscura.ui.main_window import MainWindow
+from camera_oscura.ui.prefs import preferences
 from camera_oscura.ui.themes.theme import FONT_TEXT, KEYBOARD_REASONS, load_fonts
 
 
 APP_ICON = Path(__file__).resolve().parents[1] / "resources" / "app_icon.png"
-
-
-def preferences() -> QSettings:
-    """Preferenze dell'app (tema...): file INI in AppData, leggibile a mano."""
-    return QSettings(QSettings.IniFormat, QSettings.UserScope, "CameraOscura", "CameraOscura")
 
 
 class WheelGuard(QObject):
@@ -55,10 +52,28 @@ class FocusRing(QObject):
     arrivato con Tab / Maiusc+Tab / una scorciatoia. Il foglio di stile disegna l'anello solo
     con kbd="true"; i widget disegnati a mano usano theme.keyboard_focus."""
 
+    mouse_last = False  # l'ultimo gesto è stato un clic (non un tasto)
+    _handed_over = False  # focus appena lasciato da un widget spento da un clic
+
     def eventFilter(self, obj, event) -> bool:
         kind = event.type()
+        if kind in (QEvent.MouseButtonPress, QEvent.KeyPress):
+            self.mouse_last = kind == QEvent.MouseButtonPress
+            self._handed_over = False  # un gesto nuovo: il passaggio di prima (se c'era) è finito
         if kind in (QEvent.FocusIn, QEvent.FocusOut) and isinstance(obj, QWidget):
             keyboard = kind == QEvent.FocusIn and event.reason() in KEYBOARD_REASONS
+            # Un pulsante che si spegne o sparisce con il suo clic (es. Rimisura, Annulla della
+            # misura) passa il focus al vicino con il motivo "Tab": dopo un clic niente
+            # anello, e il focus non resta lì
+            # (solo il passaggio "al successivo" di Qt, motivo Tab: una finestra di dialogo chiusa
+            # con un clic ridà il focus con il motivo "finestra attivata", e quello resta)
+            tab = event.reason() == Qt.TabFocusReason
+            if (kind == QEvent.FocusOut and tab and self.mouse_last
+                    and (not obj.isEnabled() or not obj.isVisible())):
+                self._handed_over = True
+            elif kind == QEvent.FocusIn and tab and self._handed_over:
+                self._handed_over, keyboard = False, False
+                QTimer.singleShot(0, obj, obj.clearFocus)
             if obj.property("kbd") is not keyboard:
                 obj.setProperty("kbd", keyboard)
                 obj.style().unpolish(obj)
@@ -99,12 +114,13 @@ def set_tips(on: bool) -> None:
 def create_app(argv: list[str]) -> QApplication:
     app = QApplication.instance() or QApplication(argv)
     if not hasattr(app, "wheel_guard"):
+        # un solo filtro sull'applicazione, ognuno riceve solo i suoi eventi (event_router)
         app.wheel_guard = WheelGuard(app)
-        app.installEventFilter(app.wheel_guard)
+        route_events(app.wheel_guard, (QEvent.Show, QEvent.Wheel))
         app.focus_ring = FocusRing(app)
-        app.installEventFilter(app.focus_ring)
+        route_events(app.focus_ring, (QEvent.MouseButtonPress, QEvent.KeyPress, QEvent.FocusIn, QEvent.FocusOut))
         app.tips_guard = TipsGuard(app)
-        app.installEventFilter(app.tips_guard)
+        route_events(app.tips_guard, (QEvent.ToolTip, QEvent.Show))
     app.setApplicationName("Camera Oscura")
     app.setStyle("Fusion")  # lo stile nativo di Windows ignora i colori del tema
     load_fonts()
@@ -115,10 +131,21 @@ def create_app(argv: list[str]) -> QApplication:
     return app
 
 
+def configure_engine(prefs: QSettings):
+    """Motore di calcolo dalla preferenza (o da CAMERA_OSCURA_ENGINE), una volta all'avvio
+   . I problemi (modulo Rust mancante, di un'altra versione, valore sbagliato) vanno
+    in error.log con il loro codice, senza finestre: l'app usa Python e va avanti."""
+    from camera_oscura.core import native
+    from camera_oscura.ui.crash import note
+    from camera_oscura.ui.dialogs.settings import ENGINE_KEY
+    return native.configure(prefs.value(ENGINE_KEY), report=note)
+
+
 def main() -> int:
     app = create_app(sys.argv)
     prefs = preferences()
     install_translation(app, chosen_language(prefs))  # prima di creare qualunque finestra
+    configure_engine(prefs)
     window = MainWindow(prefs)
     window.show_saved()
     code = app.exec()

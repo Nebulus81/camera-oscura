@@ -4,7 +4,6 @@ provini di 0, 1, 6, 7 e 36 fotogrammi, finestre strette e larghe. Piattaforma of
 
 import os
 import re
-import tomllib
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -25,7 +24,7 @@ from camera_oscura.ui.library.contact_sheet import (
     PER_STRIP, ROLE_LABEL, ROLE_NAME, ROLE_PICK, ContactSheet, brand_label,
 )
 from camera_oscura.ui.library.page import changed_groups, elide_words
-from camera_oscura.ui.main_window import DEVELOP, LIBRARY, MainWindow, app_version
+from camera_oscura.ui.main_window import DEVELOP, LIBRARY, MainWindow
 from camera_oscura.ui.themes import theme as th
 
 ROOT = Path(__file__).parents[1]
@@ -135,9 +134,8 @@ def test_one_panel_open_and_channels_live(app, window, settings):
 # --------------------------------------------------------------------------- versione
 
 def test_version_from_one_source():
-    """La versione viene SOLO da pyproject.toml (metadati del pacchetto): 0.1.0, mai scritta nel codice."""
-    declared = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
-    assert declared == "0.1.0" and app_version() == declared
+    """La versione non è mai scritta nel codice: viene da pyproject.toml tramite version.py
+    (il confronto con pyproject.toml è in test_version.py)."""
     literal = re.compile(r"[\"']0\.\d+\.\d+[\"']")
     offenders = [str(p.relative_to(ROOT)) for p in (ROOT / "src").rglob("*.py") if literal.search(p.read_text(encoding="utf-8"))]
     assert offenders == []

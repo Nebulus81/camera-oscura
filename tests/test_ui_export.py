@@ -26,7 +26,7 @@ import pytest
 from PIL import Image
 from PySide6.QtCore import QPoint, QSettings, Qt, QTimer
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QDialog
+from PySide6.QtWidgets import QApplication, QDialog, QLabel
 
 from camera_oscura import cli
 from camera_oscura.catalog.catalog import PICK, REJECT
@@ -860,3 +860,46 @@ def test_preview_navigation_sizes(window, tmp_path, errors, count):
     else:
         assert d.preview_info.text() == ""
     d.reject()
+
+
+# --------------------------------------------------------------------------- formati non 35 mm
+def test_custom_border_shape_warning_visible(window, tmp_path, monkeypatch, errors):
+    """La cornice dell'utente resta com'è; se qualche foto del lotto ha proporzioni
+    diverse dalla sua zona nera (quadrato) compare un avviso VISIBILE (non un suggerimento),
+    che sparisce con le sole foto 3:2 o con la cornice incorporata. ERRORE VOLUTO: una foto
+    panoramica assurda (10:1) nell'anteprima non manda in errore la finestra."""
+    import numpy as np
+    roll_id = _fake_roll(window, tmp_path)
+    shapes = {"A": (230, 400), "B": (300, 300), "C": (100, 1000), "D": (400, 230)}  # A e D come la zona nera
+    thumbs = {}
+    for name, (h, w) in shapes.items():
+        thumbs[name] = tmp_path / f"{name}.jpg"
+        Image.fromarray(np.full((h, w, 3), 120, np.uint8)).save(thumbs[name])
+    path = _strip_file(tmp_path / "cornice.png")  # zona nera 460 x 800: verticale 1,74
+    monkeypatch.setattr(dialog_module.QFileDialog, "getOpenFileName", lambda *a, **k: (str(path), ""))
+    d = ExportDialog(window, window.settings, "finte", window.catalog.frames(roll_id), "A", ["A"],
+                     "", "", thumbnail_of=thumbs.get)
+    d.set_folder(tmp_path)
+    d.show()
+    _click(d.border.button(d._ids[BORDER_CUSTOM]))
+    _click(d.border_file)
+    d.scope.setCurrentIndex(SCOPES.index(SCOPE_ROLL))
+    assert d.border_shape_warning.isVisible()  # B quadrata, C panoramica
+    assert "different shape" in d.border_shape_warning.findChild(QLabel, "warnText").text()
+    d.preview_index = 2  # la panoramica 10:1 nell'anteprima
+    d.show_preview(2)
+    d.scope.setCurrentIndex(SCOPES.index(SCOPE_CURRENT))  # solo A, proporzioni della zona nera
+    assert not d.border_shape_warning.isVisible()
+    if d.builtin_ok:
+        d.scope.setCurrentIndex(SCOPES.index(SCOPE_ROLL))
+        _click(d.border.button(d._ids[BORDER_STANDARD]))
+        assert not d.border_shape_warning.isVisible()  # la incorporata si adatta da sola
+
+
+def test_absurd_photo_with_border_in_the_summary(window, tmp_path, monkeypatch, errors):
+    """ERRORE VOLUTO: la cornice rifiuta una foto 10:1 → nel riepilogo un testo semplice, mai il
+    codice interno; un errore sconosciuto dà un testo generico."""
+    from camera_oscura.core.export.film_frame import FilmFrameError, ERR_BAD_ASPECT
+    text = window.export_error_text(FilmFrameError(ERR_BAD_ASPECT, "").code)
+    assert "frame_" not in text and "border" in text
+    assert window.export_error_text("qualcosa_di_nuovo") == "it could not be exported"

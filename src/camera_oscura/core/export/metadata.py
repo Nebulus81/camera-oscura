@@ -40,12 +40,12 @@ import re
 from dataclasses import dataclass, fields, replace
 from datetime import datetime
 from fractions import Fraction
-from importlib.metadata import version
 
 from PIL import Image
 from PIL.TiffImagePlugin import IFDRational
 
 from camera_oscura.core.errors import CodedError
+from camera_oscura.version import display_version
 
 ERR_INVALID_VALUE = "invalid_value"
 ERR_UNKNOWN_FIELD = "unknown_field"
@@ -53,7 +53,6 @@ ERR_UNKNOWN_FIELD = "unknown_field"
 # Indirizzo dello spazio camoscura: solo un nome
 # stabile, non una pagina da aprire. MAI cambiarlo: i file già esportati lo portano dentro.
 CAMOSCURA_NAMESPACE = "https://github.com/Nebulus81/camera-oscura/ns/1.0/"
-APP_PACKAGE = "camera-oscura"
 
 # "AAAA-MM-GG" oppure "AAAA-MM-GGTHH:MM[:SS]" (ISO 8601, come nell'XMP)
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2})?)?")
@@ -284,9 +283,9 @@ def xmp_fields(metadata: RollMetadata) -> tuple[dict[str, str], dict[str, tuple[
         simple["camoscura:Film"] = m.film
     if m.film_profile:
         simple["camoscura:FilmProfile"] = m.film_profile
-    # shortcut: legge la versione dal pacchetto installato (pip); con PyInstaller deve
-    # copiarne i metadati (copy_metadata("camera-oscura")), altrimenti ogni export fallisce.
-    simple["camoscura:AppVersion"] = version(APP_PACKAGE)
+    # versione mostrata (0.2.0-beta.1), dai metadati del pacchetto: l'eseguibile ne include il
+    # METADATA (packaging/camera_oscura.spec), altrimenti ogni export fallisce
+    simple["camoscura:AppVersion"] = display_version()
     return simple, lists
 
 

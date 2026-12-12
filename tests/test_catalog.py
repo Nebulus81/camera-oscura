@@ -480,3 +480,115 @@ def test_remove_roll_keeps_scans(catalog, tmp_path):
     with pytest.raises(cat.CatalogError):
         catalog.frames(gone)
     assert _hashes(root) == before
+
+
+# --------------------------------------------------------------------------- togliere fotogrammi
+def _three_frames(tmp_path: Path) -> tuple[dict, Path]:
+    data, root = _roll_folder(tmp_path)
+    (root / "s1" / "C.CR3").write_bytes(b"C" * 1000)
+    data["frames"].append({"session": "s1", "file": "C.CR3", "metadata": {"f_number": 8}})
+    return data, root
+
+
+def _thumb_files(catalog, roll_id, names):
+    folder = catalog.thumbnails.image_path(roll_id, "x").parent
+    folder.mkdir(parents=True, exist_ok=True)
+    for name in names:
+        (folder / f"{name}.jpg").write_bytes(b"jpg")
+        (folder / f"{name}.json").write_text("{}", encoding="utf-8")
+    (folder / "measures.json").write_text('{"m": 1}', encoding="utf-8")
+    catalog.thumbnails.set_stale(roll_id, set(names))
+    return folder
+
+
+@pytest.mark.parametrize("removed", [["A"], ["B"], ["C"], ["A", "C"]])
+def test_remove_frames_in_any_position(catalog, tmp_path, removed):
+    """Ogni fotogramma si toglie da solo (primo, in mezzo, ultimo, più insieme): il resto del
+    rullino, le sue scelte, impostazioni e dati restano; via righe, miniature e voci in stale."""
+    data, root = _three_frames(tmp_path)
+    before = _hashes(root)
+    roll_id = catalog.add_roll(data, root)
+    for name in ("A", "B", "C"):
+        catalog.set_pick(roll_id, name, cat.PICK)
+        catalog.acknowledge(roll_id, name, ["frame_cut"])
+    start = catalog.frame_settings(roll_id, "B")
+    catalog.set_frame_settings(roll_id, "B", Settings(start.profile, adjustments={"exposure": 0.5},
+                                                      geometry=start.geometry))
+    folder = _thumb_files(catalog, roll_id, ["A", "B", "C"])
+    catalog.remove_frames(roll_id, removed)
+    kept = [n for n in ("A", "B", "C") if n not in removed]
+    assert [f.name for f in catalog.frames(roll_id)] == kept
+    assert [f.name for f in catalog.roll_spec(roll_id).frames] == kept
+    assert all(f.pick == cat.PICK and f.acknowledged == {"frame_cut"} for f in catalog.frames(roll_id))
+    labels = {"A": "1A", "B": "2", "C": "3"}  # A ha la sua etichetta; B e C tengono il numero che avevano
+    assert [f.label for f in catalog.frames(roll_id)] == [labels[n] for n in kept]
+    if "B" in kept:
+        assert catalog.frame_settings(roll_id, "B").adjustments["exposure"] == 0.5
+        assert catalog.roll_data(roll_id)["frames"][kept.index("B")]["rotation"] == 3
+    if "C" in kept:
+        assert catalog.frame_metadata(roll_id, "C") == {"f_number": 8}
+    rows = catalog._db.execute("SELECT name FROM frames WHERE roll_id = ?", (roll_id,)).fetchall()
+    assert sorted(r[0] for r in rows) == kept
+    assert sorted(p.stem for p in folder.glob("*.jpg")) == kept
+    assert catalog.thumbnails.stale(roll_id) == set(kept)
+    assert (folder / "measures.json").read_text(encoding="utf-8") == '{"m": 1}'  # livelli invariati
+    assert catalog.roll_data(roll_id)["sessions"] == data["sessions"]  # sessione con campo piatto intatta
+    assert _hashes(root) == before  # originali intatti
+
+
+def test_remove_frames_leaves_an_emptied_session(catalog, tmp_path):
+    """Una sessione senza più fotogrammi resta, con il suo campo piatto: il rullino si rilegge."""
+    data, root = _three_frames(tmp_path)
+    (root / "s2").mkdir()
+    (root / "s2" / "D.CR3").write_bytes(b"D" * 100)
+    data["sessions"]["s2"] = {"folder": "s2"}
+    data["frames"].append({"session": "s2", "file": "D.CR3"})
+    roll_id = catalog.add_roll(data, root)
+    catalog.remove_frames(roll_id, ["D"])
+    assert set(catalog.roll_spec(roll_id).sessions) == {"s1", "s2"}
+
+
+@pytest.mark.parametrize("names, code", [
+    (["FLAT"], "not_found"),  # il campo piatto non è un fotogramma del provino
+    (["A", "Z"], "not_found"),  # uno sconosciuto: non si toglie nulla, nemmeno A
+    ([], "invalid_value"),
+    (["A", "B", "C"], "invalid_value"),  # mai un rullino vuoto: si toglie il rullino
+])
+def test_remove_frames_errors_change_nothing(catalog, tmp_path, names, code):
+    """ERRORE VOLUTO: richieste sbagliate danno un codice e lasciano tutto identico al byte."""
+    data, root = _three_frames(tmp_path)
+    roll_id = catalog.add_roll(data, root)
+    folder = _thumb_files(catalog, roll_id, ["A", "B", "C"])
+    spec = catalog._roll_row(roll_id)[1]
+    db_rows = catalog._db.execute("SELECT * FROM frames ORDER BY name").fetchall()
+    thumbs = _hashes(folder)
+    with pytest.raises(cat.CatalogError) as error:
+        catalog.remove_frames(roll_id, names)
+    assert error.value.code == code
+    assert catalog._roll_row(roll_id)[1] == spec
+    assert catalog._db.execute("SELECT * FROM frames ORDER BY name").fetchall() == db_rows
+    assert _hashes(folder) == thumbs
+
+
+def test_remove_frames_of_unknown_roll(catalog):
+    with pytest.raises(cat.CatalogError) as error:
+        catalog.remove_frames(99, ["A"])
+    assert error.value.code == "not_found"
+
+
+def test_remove_frames_with_a_locked_thumbnail(catalog, tmp_path, monkeypatch):
+    """ERRORE VOLUTO: una miniatura bloccata (antivirus) non ferma la rimozione a metà."""
+    data, root = _three_frames(tmp_path)
+    roll_id = catalog.add_roll(data, root)
+    _thumb_files(catalog, roll_id, ["A", "B", "C"])
+    real_unlink = Path.unlink
+
+    def locked(self, missing_ok=False):
+        if self.name == "B.jpg":
+            raise PermissionError("in uso")
+        return real_unlink(self, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", locked)
+    catalog.remove_frames(roll_id, ["B"])
+    assert [f.name for f in catalog.frames(roll_id)] == ["A", "C"]
+    assert catalog.thumbnails.stale(roll_id) == {"A", "C"}

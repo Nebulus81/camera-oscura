@@ -47,3 +47,7 @@ src/camera_oscura/resources/film_frames/*.png
 Thumbs.db
 desktop.ini
 .DS_Store
+
+# Rust: cartelle di build di cargo e moduli compilati (si rifanno con cargo / maturin)
+target/
+*.pyd

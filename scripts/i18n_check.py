@@ -95,7 +95,8 @@ def _matches(text: str, templates: dict[str, re.Pattern]) -> bool:
 def check(found: list[tuple[str, str, str]], table: dict[str, str]) -> tuple[list, list]:
     """Divide le scritte lette in "inglese" (testi del file non tradotti, anche con i
     segnaposto riempiti o in maiuscolo) e "da controllare" (parole inglesi fuori dal file)."""
-    untranslated = {s: _pattern(s) for s, t in table.items() if t and t != s}
+    # traduzione vuota = testo nuovo non ancora tradotto: nell'app resta in inglese
+    untranslated = {s: _pattern(s) for s, t in table.items() if t != s and re.search(r"[A-Za-z]", s)}
     italian = {t: _pattern(t) for t in table.values() if t}
     english, suspect = [], []
     for screen, where, text in found:

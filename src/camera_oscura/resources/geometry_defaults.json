@@ -1,4 +1,24 @@
 {
- "schema_version": 1,
- "fills_sensor_margin": 0.015
+ "schema_version": 2,
+ "fills_sensor_margin": 0.015,
+ "crop_safety": {
+  "note": "Automatic crop safety rule. The crop is NOT applied (whole scan + warning) if its proportions are far from every real film format, or if it keeps too little of the visible film. Measured on half-size scans: 35 mm frames partly covered by a holder window 1.469-1.513 (at most 2.1% from 3:2); a whole 35 mm frame from a camera with a slightly wider gate 1.576 (5.1% from 3:2); a wrong crop leaving a 3.175:1 band 5.8% from 6x17. Kept film: right crops keep at least 58% of the visible film (120 film with neighbouring frames in view), a wrong 1:1 crop inside a frame filling the scan keeps 27%.",
+  "formats_note": "Image area in mm (long side, short side); horizontal and vertical are the same format.",
+  "formats": {
+   "35 mm": [36, 24],
+   "half frame": [24, 18],
+   "6x4.5": [56, 41.5],
+   "6x6": [56, 56],
+   "6x7": [69.5, 56],
+   "4x5": [5, 4],
+   "6x9": [84, 56],
+   "6x12": [112, 56],
+   "XPan": [65, 24],
+   "6x17": [168, 56]
+  },
+  "aspect_tolerance": 0.055,
+  "min_kept_film": 0.4,
+  "second_attempt_note": "When the first crop is rejected, a second attempt takes the frame from the first to the last column and row of picture, stepping over uniform areas taken for film base, and must pass the same rule; a crop found this way carries a warning asking to check it. ON: on the test files it recovers a whole frame (CineStill 11); it can still cut a little of the picture when a uniform area touches the frame edge (CineStill 10: 6% at the bottom), which the warning points out. Without a credible second crop the whole scan is used, as before.",
+  "second_attempt": true
+ }
 }

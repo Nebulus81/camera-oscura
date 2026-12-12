@@ -19,18 +19,22 @@ I caratteri (Fraunces, IBM Plex Sans e Mono, licenza OFL) stanno in resources/fo
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import re
 from dataclasses import dataclass
 from functools import lru_cache
 from importlib import resources
+from pathlib import Path
 from string import Template
 
-from PySide6.QtCore import QByteArray, Qt
-from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QPainter, QPalette, QPixmap
+from PySide6.QtCore import QByteArray, QSize, Qt
+from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QImage, QPainter, QPalette, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 
 from camera_oscura.core.errors import CodedError
+from camera_oscura.ui.crash import log_path, note
 
 SCHEMA_VERSION = 1
 THEME_IDS = ("camera_oscura", "tavolo_luminoso")
@@ -221,6 +225,7 @@ QToolButton#collapseButton { border-radius: 6px; }
 QToolButton#iconButton:hover, QToolButton#collapseButton:hover { background: $hover_bg; border-color: $hover_bg; }
 QToolButton#iconButton:pressed, QToolButton#collapseButton:pressed { background: $line2; }
 QToolButton#iconButton::menu-indicator { image: none; width: 0; }
+QToolButton#iconButton:disabled { background: transparent; border-color: $line2; }
 QToolButton#previewArrow { background: transparent; border: none; color: $text2; font-size: 26px; }
 QToolButton#previewArrow:hover { color: $accent; }
 QToolButton#previewArrow:disabled { color: $text3; }
@@ -282,6 +287,7 @@ QListWidget#contactSheet { background: $paper; border: none; outline: none; padd
 /* Pulsanti con il tasto rapido disegnato a destra (KeyButton): spazio per il riquadrino */
 QPushButton#actionRow { border-radius: 6px; min-height: 30px; padding: 0 30px 0 6px; }
 QPushButton#accentButton { padding: 0 34px; }
+QPushButton#actionRow[compact="true"], QPushButton#accentButton[compact="true"] { padding: 0 6px; }  /* schermo stretto */
 #kbd { font-family: "$font_mono"; font-size: 10px; font-weight: 500; color: $text2;
        border: 1px solid $edge; border-radius: 3px; padding: 0 4px; }
 #warnNote, #seenNote { color: $warn; font-size: 12px; border: 2px solid $warn; border-radius: 6px; padding: 8px; }
@@ -297,6 +303,7 @@ QSplitter#librarySplitter::handle:hover { background: $accent; }
 QCheckBox { color: $text; font-size: 12px; }
 QProgressBar#jobProgress { background: $raised; border: none; border-radius: 3px; }
 QProgressBar#jobProgress::chunk { background: $accent; border-radius: 3px; }
+#plate QProgressBar#jobProgress { background: $line2; }  /* sul fondo del riquadro (raised) */
 /* I cursori li disegna ui/develop/panels._Slider (traccia sfumata, riempimento, pallino): qui
    solo le misure, uguali al disegno, che Qt usa per il clic e il trascinamento */
 QSlider::groove:horizontal { height: 6px; background: $line2; border-radius: 3px; }
@@ -323,12 +330,15 @@ QToolButton#chipOk[kbd="true"], QToolButton#chipWarn[kbd="true"], QToolButton#ch
 #chipOk { color: $ok_text; border-color: $ok_text; }
 #chipWarn { color: $warn; border-color: $warn; }
 #chipMuted { color: $text2; }
-QListWidget#filmstrip { background: $film; border: none; border-top: 2px solid $edge; outline: none; }
+/* Barra della striscia: la pellicola resta scura (la disegna la cella), la barra attorno
+   prende il grigio delle linguette non scelte, così la striscia stacca nei due temi */
+QListWidget#filmstrip { background: $hover; border: none; border-top: 2px solid $edge; outline: none; }
 QScrollArea#sideScroll { background: $panel; border: none; }
 QScrollArea#sideScroll > QWidget > QWidget { background: $panel; }
 /* Titoletti in Fraunces con il filo, come le schede d'archivio */
 #cardTitle { font-family: "$font_title"; font-size: 15px; font-weight: 600; color: $text; }
 #titleRule { background: $line2; max-height: 1px; min-height: 1px; }
+#panelRule { background: $line2; max-height: 2px; min-height: 2px; }
 #histFrame { background: $raised; border: 2px solid $edge; border-radius: 6px; }
 /* Interruttori L R G B dell'istogramma (.chan): acceso = testo pieno e fascia colorata */
 QToolButton#chanButton { font-family: "$font_mono"; font-size: 10px; font-weight: 600; color: $text2;
@@ -488,8 +498,95 @@ def keyboard_focus(widget) -> bool:
 
 
 def stylesheet(theme: Theme) -> str:
-    return _QSS.substitute(theme.colors, font_title=FONT_TITLE, font_mono=FONT_MONO,
-                           accent_soft=_soft(theme.colors["accent"], theme.colors["raised"]))
+    qss = _QSS.substitute(theme.colors, font_title=FONT_TITLE, font_mono=FONT_MONO,
+                          accent_soft=_soft(theme.colors["accent"], theme.colors["raised"]))
+    return qss + _combo_arrow_rules(theme)
+
+
+# ---- Freccia dei menu a tendina: dentro il riquadro arrotondato, stesso fondo, nessun
+# bordo separato; disegno di resources/icons/chevron_down.svg nei colori del tema (normale text2,
+# mouse sopra text, disattivata text3). Il foglio di stile di Qt vuole un FILE: PNG (1x e @2x per
+# gli schermi ad alta densità, nessun plugin d'immagine in più) in %APPDATA%\CameraOscura\icons
+# (accanto al registro: la pulizia dei file temporanei di Windows non li toglie a app aperta), con
+# il colore e il disegno nel nome; scritti su un file provvisorio e poi rinominati, e un file già
+# presente si riusa solo se si legge con la misura giusta (troncato o vuoto = si riscrive). Icona mancante o rovinata: freccia di riserva qui sotto + riga nel
+# registro; se non si può nemmeno scrivere il PNG, la freccia di Fusion di prima (menu usabile).
+ARROW_ICON = "chevron_down"
+ARROW_SIZE = 12  # px logici
+_FALLBACK_ARROW = ('<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" '
+                   'fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" '
+                   'stroke-linejoin="round"><path d="M3.5 6 8 10.5 12.5 6"/></svg>')
+# colori scritti nell'SVG: solo currentColor (lo ricolora il tema) o nessun colore
+_SVG_COLORS = re.compile(r"""(?:fill|stroke|stop-color|color)\s*[=:]\s*["']?\s*([^"';\s>]+)""")
+_SVG_COLOR_OK = {"none", "currentcolor", "transparent", "inherit"}
+
+
+def icon_path(name: str):
+    return resources.files("camera_oscura") / "resources" / "icons" / f"{name}.svg"
+
+
+@lru_cache(maxsize=8)
+def _icon_source(name: str) -> str:
+    """Il testo SVG dell'icona, controllato; se manca o non va, la freccia di riserva."""
+    try:
+        svg = icon_path(name).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        note(f"Icon {name}.svg cannot be read ({error}): fallback arrow used.")
+        return _FALLBACK_ARROW
+    bad = [c for c in _SVG_COLORS.findall(svg) if c.lower() not in _SVG_COLOR_OK]
+    if bad or not QSvgRenderer(QByteArray(svg.encode("utf-8"))).isValid():
+        reason = f"colours not drawn by the theme: {', '.join(bad)}" if bad else "not a valid SVG"
+        note(f"Icon {name}.svg is unusable ({reason}): fallback arrow used.")
+        return _FALLBACK_ARROW
+    return svg
+
+
+def themed_icon_file(name: str, color: str, size: int) -> str | None:
+    """Percorso (con "/") di un PNG dell'icona nel colore dato, per il foglio di stile; None se
+    non si può scrivere. Un file già presente e leggibile alla misura giusta si riusa (nome =
+    disegno + colore + misura); troncato, vuoto o rovinato si riscrive."""
+    svg = _icon_source(name).replace("currentColor", color)
+    key = hashlib.sha1(f"{svg}|{size}".encode("utf-8")).hexdigest()[:12]
+    folder = log_path().parent / "icons"
+    base = folder / f"{name}_{key}"
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        renderer = QSvgRenderer(QByteArray(svg.encode("utf-8")))
+        for scale, suffix in ((1, ""), (2, "@2x")):
+            target = base.with_name(base.name + suffix + ".png")
+            if QImage(str(target)).size() == QSize(size * scale, size * scale):
+                continue  # c'è già ed è intero
+            if target.exists():
+                note(f"Icon file {target.name} is damaged: written again.")
+            image = QImage(size * scale, size * scale, QImage.Format_ARGB32_Premultiplied)
+            image.fill(Qt.transparent)
+            painter = QPainter(image)
+            renderer.render(painter)
+            painter.end()
+            temporary = target.with_name(f"{target.stem}.{os.getpid()}.tmp")  # un nome per processo
+            if not image.save(str(temporary), "PNG"):
+                raise OSError(f"cannot write {temporary}")
+            os.replace(temporary, target)  # mai un PNG a metà con il nome definitivo
+    except OSError as error:
+        note(f"Icon {name} cannot be prepared ({error}): standard arrow used.")
+        return None
+    return (str(base) + ".png").replace("\\", "/")
+
+
+def _combo_arrow_rules(theme: Theme) -> str:
+    c = theme.colors
+    files = {state: themed_icon_file(ARROW_ICON, c[token], ARROW_SIZE)
+             for state, token in (("normal", "text2"), ("hover", "text"), ("disabled", "text3"))}
+    if None in files.values():
+        return ""  # freccia di Fusion: il menu resta usabile
+    # larghezza 16: stessa misura dei menu di prima (pannelli e finestra minima invariati)
+    return f"""
+QComboBox::drop-down {{ subcontrol-origin: padding; subcontrol-position: center right; width: 16px;
+                       border: none; background: transparent; }}
+QComboBox::down-arrow {{ image: url("{files['normal']}"); width: {ARROW_SIZE}px; height: {ARROW_SIZE}px; }}
+QComboBox::down-arrow:hover, QComboBox::down-arrow:on {{ image: url("{files['hover']}"); }}
+QComboBox::down-arrow:disabled {{ image: url("{files['disabled']}"); }}
+"""
 
 
 def _soft(accent: str, base: str, amount: float = 0.14) -> str:
@@ -501,8 +598,7 @@ def _soft(accent: str, base: str, amount: float = 0.14) -> str:
 
 def svg_icon(name: str, color: str, size: int = 16) -> QIcon:
     """Un'icona di resources/icons/ ridisegnata nel colore dato (anche per schermi ad alta densità)."""
-    path = resources.files("camera_oscura") / "resources" / "icons" / f"{name}.svg"
-    svg = path.read_text(encoding="utf-8").replace("currentColor", color)
+    svg = icon_path(name).read_text(encoding="utf-8").replace("currentColor", color)
     renderer = QSvgRenderer(QByteArray(svg.encode("utf-8")))
     icon = QIcon()
     for scale in (1, 2):

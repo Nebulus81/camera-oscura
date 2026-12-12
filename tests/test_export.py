@@ -253,7 +253,12 @@ def test_builtin_missing_is_a_clear_error(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("change, detail", [
-    (lambda d: d.update(schema_version=2), "schema_version"),
+    (lambda d: d.update(schema_version=3), "schema_version"),
+    (lambda d: d["strip_135"].update(aspects=[]), "strip_135"),
+    (lambda d: d["strip_135"].update(aspects=[0.5]), "strip_135"),
+    (lambda d: d["medium_format"].update(side=2), "medium_format"),
+    (lambda d: d.update(min_photo_side=True), "min_photo_side"),
+    (lambda d: d.pop("max_aspect"), "max_aspect"),
     (lambda d: d["margins"].update(holes_side=-0.1), "tra 0 e 1"),
     (lambda d: d["text"].update(color=[300, 0, 0]), "text.color"),
     (lambda d: d.update(default_font="nessuno"), "default_font"),
@@ -292,7 +297,7 @@ def test_builtin_frame_is_valid():
 
 
 @needs_builtin
-@pytest.mark.parametrize("h, w", [(2000, 3000), (3000, 2000), (1000, 1000), (1, 5), (7, 1)])
+@pytest.mark.parametrize("h, w", [(2000, 3000), (3000, 2000), (1000, 2700), (2010, 3000)])
 def test_photo_centered_untouched_with_margins(h, w):
     """Foto identica, intera, centrata nella zona nera; tra fori e foto il margine dei dati
     (almeno holes_side x lato lungo), verso le estremità almeno ends x lato lungo."""
@@ -484,3 +489,121 @@ def test_user_frame_gets_the_same_margin_as_the_film_strip(tmp_path):
     assert np.array_equal(out[:, x:x + 400][round(top * scale + ((bottom - top) * scale - 600) / 2):][:600], photo)
     data = ff.frame_data()
     assert x - left * scale >= data.holes_side * 600 - 1  # nero tra fori e foto, come la Film strip
+
+
+# --------------------------------------------------------------------------- formati non 35 mm
+@needs_builtin
+@pytest.mark.parametrize("h, w, kind", [
+    (2000, 3000, ff.STRIP_135),   # 35 mm
+    (1000, 2708, ff.STRIP_135),   # XPan
+    (3000, 3000, ff.STRIP_120),   # 6x6
+    (2240, 2780, ff.STRIP_120),   # 6x7
+    (2075, 2800, ff.STRIP_120),   # 6x4,5
+    (1000, 3000, ff.STRIP_120),   # 6x17
+    (3000, 1000, ff.STRIP_120),   # 6x17 in verticale
+])
+def test_frame_follows_the_photo_proportions(h, w, kind):
+    """La cornice incorporata segue le proporzioni della foto: con i fori solo vicino al 3:2 e
+    all'XPan, senza fori (120) per gli altri; foto sempre identica e intera, nero attorno su
+    tutti i lati, e il JPEG ha all'incirca le proporzioni della foto (mai una striscia 3:2
+    attorno a un quadrato; la striscia 135 è lunga quanto la foto più al massimo un passo)."""
+    frame = ff.builtin_film_frame()
+    assert ff.strip_kind(h, w) == kind
+    photo = _photo(h, w)
+    out = ff.apply_film_frame(photo, frame, "Ektar 100")
+    found = np.argwhere(np.all(out == photo[0, 0], axis=2))
+    y, x = next((int(a), int(b)) for a, b in found if np.array_equal(out[a:a + h, b:b + w], photo))
+    assert 0 < y and y + h < out.shape[0] and 0 < x and x + w < out.shape[1]
+    along = (out.shape[1] - w) if w > h else (out.shape[0] - h)  # nero in più lungo la striscia
+    _start, pitch = ff._hole_band(frame)
+    scale = ff._layout(frame, h, w, "", None)[2]
+    assert along <= 2 * ff.frame_data().ends * max(h, w) + pitch * scale + 2  # al massimo un passo in più
+    if kind == ff.STRIP_120:  # niente fori: proporzioni della foto e nessuna zona quasi bianca
+        assert abs((out.shape[1] / out.shape[0]) / (w / h) - 1) < 0.15
+        mask = np.ones(out.shape[:2], bool)
+        mask[y:y + h, x:x + w] = False
+        assert not (out.min(axis=2)[mask] > ff.HOLE_LEVEL).any()
+
+
+@needs_builtin
+@pytest.mark.parametrize("h, w", [(1000, 3000), (3000, 3000), (2240, 2780)])
+def test_medium_border_without_hole_glow(h, w):
+    """Variante 120: il bordo è nero uniforme. Errore voluto (prova del 6x17): il nero preso fino
+    ai lati della zona nera portava l'alone arancione dei fori sul bordo (sfocato 26 contro 4).
+    Sfocatura 25 px: i puntini chiari isolati del nero (voluti) spariscono, una macchia no."""
+    import cv2
+    photo = np.full((h, w, 3), 128, np.uint8)
+    out = ff.apply_film_frame(photo, ff.builtin_film_frame())
+    blur = cv2.blur(out.max(axis=2).astype(np.float32), (25, 25))
+    ys, xs = np.nonzero(np.all(out == 128, axis=2))
+    blur[ys.min() - 15:ys.max() + 16, xs.min() - 15:xs.max() + 16] = 0  # la foto e il suo contorno
+    assert blur.max() < 10
+
+
+@needs_builtin
+@pytest.mark.parametrize("h, w", [(2000, 3000), (1000, 2708), (2100, 3000), (3000, 1900)])
+def test_holes_whole_and_never_stretched(h, w):
+    """Striscia 135 allungata o accorciata: i fori sono interi, tutti della stessa misura e a
+    passo regolare (si ripete un passo intero, mai si stira)."""
+    import cv2
+    frame = ff.builtin_film_frame()
+    out = ff.apply_film_frame(_photo(h, w), frame)
+    if w > h:
+        out = np.rot90(out, k=1)
+    bright = (out.min(axis=2) > ff.HOLE_LEVEL).astype(np.uint8)
+    count, _l, stats, centers = cv2.connectedComponentsWithStats(bright)
+    keep = stats[1:, cv2.CC_STAT_AREA] > 50
+    heights = stats[1:, cv2.CC_STAT_HEIGHT][keep]
+    assert len(heights) >= 2 * ff.MIN_HOLES
+    assert heights.max() - heights.min() <= 3  # nessun foro tagliato o stirato
+    left_column = np.sort(centers[1:][keep][centers[1:][keep][:, 0] < out.shape[1] / 2][:, 1])
+    gaps = np.diff(left_column)
+    assert gaps.max() - gaps.min() <= 3  # passo regolare anche dove la striscia si ripete
+    _start, pitch = ff._hole_band(frame)
+    scale = ff._layout(frame, h, w, "", None)[2]
+    assert abs(np.median(gaps) - pitch * scale) <= 2  # stessa scala dei fori: mai stirati
+
+
+@needs_builtin
+@pytest.mark.parametrize("h, w, code", [
+    (100, 1000, ff.ERR_BAD_ASPECT),       # 10:1
+    (3000, 290, ff.ERR_BAD_ASPECT),       # verticale oltre 4:1
+    (1, 5, ff.ERR_PHOTO_TOO_SMALL),
+    (7, 1, ff.ERR_PHOTO_TOO_SMALL),
+    (15, 15, ff.ERR_PHOTO_TOO_SMALL),
+])
+def test_absurd_photo_gives_an_error_not_a_deformed_frame(h, w, code):
+    """ERRORI VOLUTI: proporzioni assurde o foto minuscola → codice d'errore, mai una cornice
+    deformata né un crash; anche per la misura del JPEG (lato lungo)."""
+    frame = ff.builtin_film_frame()
+    for call in (lambda: ff.apply_film_frame(_photo(h, w), frame),
+                 lambda: ff.photo_long_side(frame, h, w, 1080)):
+        with pytest.raises(ff.FilmFrameError) as error:
+            call()
+        assert error.value.code == code
+
+
+def test_user_frame_mismatch_only_for_other_proportions():
+    """Cornice dell'utente: resta com'è; `user_frame_mismatch` dice se la sua zona
+    nera ha proporzioni diverse dalla foto (la finestra Esporta lo mostra)."""
+    user = ff.FilmFrame(np.zeros((600, 400, 3), np.uint8), (50, 0, 350, 450), ((0, 40), (360, 400)))
+    assert not ff.user_frame_mismatch(user, 2000, 3000)   # 3:2 in una zona 3:2
+    assert not ff.user_frame_mismatch(user, 3000, 2000)   # anche girata
+    assert ff.user_frame_mismatch(user, 3000, 3000)       # quadrato
+    assert ff.user_frame_mismatch(user, 1000, 2708)       # XPan
+    builtin = ff.FilmFrame(user.pixels, user.window, user.holes, builtin=True)
+    assert not ff.user_frame_mismatch(builtin, 3000, 3000)  # la incorporata si adatta da sola
+
+
+@needs_builtin
+@pytest.mark.parametrize("h, w", [(1443, 1443), (1443, 1790), (1790, 1443), (797, 2160), (1440, 2160), (2160, 1440)])
+def test_framed_size_matches_the_real_frame(h, w):
+    """`framed_size` (per la variante 120 solo aritmetica, senza costruire i pixel) = misura
+    vera del JPEG con la cornice: quadrato, 6×7 orizzontale e verticale, XPan, 3:2."""
+    frame = ff.builtin_film_frame()
+    assert ff.framed_size(frame, h, w, "Ektar") == ff.apply_film_frame(_photo(h, w), frame, "Ektar").shape[:2]
+
+
+def test_medium_frame_not_kept_in_memory():
+    """La variante 120 è grande quanto la foto: nessuna cache che la tenga dopo l'export."""
+    assert not hasattr(ff._medium, "cache_info")

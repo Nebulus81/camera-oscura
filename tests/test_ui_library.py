@@ -158,7 +158,7 @@ def test_acknowledge_warnings_hides_badge(window, tmp_path):
     assert lib.filters.button(FILTER_WARNINGS).text() == "With warnings 0"
     # il riquadro si chiude in un "!" grigio: clic = riapri (nessun suggerimento, i testi solo per i lettori di schermo)
     assert not lib.d_warnings.isVisibleTo(lib) and lib.seen_badge.isVisibleTo(lib)
-    assert "Fixed margin" in lib.seen_badge.accessibleDescription() and lib.seen_badge.toolTip() == ""
+    assert "fixed margin" in lib.seen_badge.accessibleDescription() and lib.seen_badge.toolTip() == ""
     lib.seen_badge.click()
     assert lib.d_warnings.isVisibleTo(lib) and lib.d_warnings.objectName() == "seenNote"
     store.write_frame(roll_id, "A", FrameInfo(True, True, ("frame_fixed_margin", "frame_cut")))
@@ -207,8 +207,8 @@ def test_reopen_keeps_rolls_and_picks(app, tmp_path):
 
 
 def test_warning_texts_and_wax(app):
-    assert warning_text("frame_not_found").startswith("Frame not found")
-    assert warning_text("codice_nuovo") == "codice_nuovo"  # sconosciuto: com'è
+    assert warning_text("frame_not_found").startswith("No frame found")
+    assert warning_text("codice_nuovo") == "An unexpected problem occurred."  # mai il codice
     from PySide6.QtCore import QRectF
     path = wax_path(pick_circle(QRectF(0, 0, 132, 88), "IMG_1"), 4)
     box = path.boundingRect()
@@ -251,7 +251,7 @@ def test_background_job_real_frame(app, window):
     lib.start_job(roll_id)
     assert lib.job is not None and lib.cancel_button.isVisibleTo(lib)
     _wait(app, lambda: lib.job is None, 120)
-    assert lib.job is None and lib.progress_label.text() == "Roll ready."
+    assert lib.job is None and lib.job_plate.label.text() == "Roll ready."
     item = lib.sheet.item(0)
     assert isinstance(item.data(0x1), QPixmap) and not item.data(0x1).isNull()  # DecorationRole
     # niente riga "Frame"; il fotogramma trovato è nelle misure
@@ -358,7 +358,7 @@ def test_scan_moved_after_import(app, window, tmp_path):
     lib.reload_rolls(roll_id)  # ripresa automatica: il rullino non è ancora misurato
     assert lib.job is not None
     _wait(app, lambda: lib.job is None, 30)
-    assert lib.progress_label.text() == "Roll ready."
+    assert lib.job_plate.label.text() == "Roll ready."
     store = window.catalog.thumbnails
     assert store.frame_info(roll_id, "B").error == "scan_missing"
     assert store.frame_info(roll_id, "A").error == "scan_unreadable"
@@ -414,9 +414,9 @@ def test_app_closed_during_import_resumes(app, tmp_path):
     second = MainWindow(settings)
     lib = second.library
     assert lib.roll_id == roll_id and lib.job is not None
-    assert lib.progress_label.text().startswith("Resuming import")
+    assert lib.job_plate.label.text().startswith("Resuming import")  # nel riquadro della misura
     _wait(app, lambda: lib.job is None, 180)
-    assert lib.progress_label.text() == "Roll ready." and lib.sum_levels.text() == "2 / 2"
+    assert lib.job_plate.label.text() == "Roll ready." and lib.sum_levels.text() == "2 / 2"
     assert all(second.catalog.thumbnails.frame_info(roll_id, n) for n in ("scan_03", "scan_04"))
     second.close()
 
@@ -509,7 +509,7 @@ def test_switching_rolls_during_measure(app, window, tmp_path, monkeypatch):
     lib.sheet.setCurrentRow(2)
     lib.roll_list.setCurrentRow([r.id for r in window.catalog.rolls()].index(real))
     _wait(app, lambda: lib.job is None, 180)
-    assert lib.progress_label.text() == "Roll ready." and errors == []
+    assert lib.job_plate.label.text() == "Roll ready." and errors == []
 
 
 def _multi_roll(window, tmp_path):

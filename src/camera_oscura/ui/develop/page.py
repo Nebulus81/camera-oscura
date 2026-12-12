@@ -53,7 +53,7 @@ from camera_oscura.ui.develop.preview_job import (
 from camera_oscura.ui.develop.roll_panel import RollPanel, date_formats
 from camera_oscura.ui.library.contact_sheet import ROLE_EDITED, ROLE_LABEL, ROLE_NAME, ROLE_PICK, ROLE_WARN
 from camera_oscura.ui.library.page import (
-    build_frame_menu, roll_edits, sheet_pixmap, warning_text,
+    build_frame_menu, roll_edits, sheet_pixmap, warning_text, warning_texts,
 )
 from camera_oscura.ui import motion
 from camera_oscura.ui.prefs import pref_bool
@@ -71,6 +71,7 @@ FINAL_DELAY_MS = 300  # cursore fermo da tanto: dopo le bozze, l'anteprima inter
 # dalla memoria): dopo questa pausa. Quella del fotogramma mostrato si ricava dall'anteprima
 # intera appena calcolata (FINAL_DELAY_MS dopo l'ultimo movimento).
 THUMB_DELAY_MS = 400
+OTHERS_DELAY_MS = 1500  # miniature in sospeso degli altri rullini: dopo l'avvio e il lavoro in corso
 # Pannelli laterali: (partenza, minimo, massimo) in px e chiavi
 # delle preferenze (larghezza e aperto / chiuso)
 LEFT_WIDTHS, RIGHT_WIDTHS = (300, 260, 420), (320, 290, 440)
@@ -403,6 +404,7 @@ class DevelopPage(QWidget):
     remeasureRequested = Signal(int)  # rullino: misura e miniature di nuovo (lavoro della Libreria)
     cancelMeasureRequested = Signal(int)  # rullino: ferma la misura in corso (con la conferma della Libreria)
     thumbnailChanged = Signal(int, str)  # rullino, fotogramma: miniatura rifatta (rotazione)
+    removeFramesRequested = Signal(int, list)  # rullino, fotogrammi: "Remove Frame…" dalla striscia
     viewBarRequested = Signal(bool)  # freccina del pannellino o linguetta: come T (la finestra salva)
 
     def __init__(self, catalog: Catalog | None, settings: QSettings, parent=None) -> None:
@@ -436,6 +438,7 @@ class DevelopPage(QWidget):
         self.prefetch_timer = QTimer(self, singleShot=True, interval=PREFETCH_DELAY_MS)
         self.prefetch_timer.timeout.connect(self._prefetch)
         self.job.busy.connect(lambda busy: self.preview.set_busy(busy))
+        self.job.busy.connect(self._job_idle)
 
         # Impostazioni del fotogramma mostrato: quelle che i pannelli modificano. Si
         # salvano nel catalogo SAVE_DELAY_MS dopo l'ultima modifica (non a ogni movimento del
@@ -450,6 +453,12 @@ class DevelopPage(QWidget):
         self.final_timer.timeout.connect(lambda: self._request_preview(keep=True))
         self.thumb_timer = QTimer(self, singleShot=True, interval=THUMB_DELAY_MS)
         self.thumb_timer.timeout.connect(self._refresh_thumbnails)
+        # Miniature in sospeso degli ALTRI rullini: anche dopo un riavvio senza aprire lo
+        # Sviluppo. Rullini che non hanno fatto progressi: non si riprovano in questa sessione
+        self.others_timer = QTimer(self, singleShot=True, interval=OTHERS_DELAY_MS)
+        self.others_timer.timeout.connect(self.refresh_other_thumbnails)
+        self._others_gave_up: set[int] = set()
+        self._others_sent: dict[int, frozenset] = {}  # rullino -> ultimo insieme di nomi inviato
         self._roll_cache: tuple | None = None  # (rullino, file del rullino, misure, chiave): vedi _roll_inputs
         # Confronto: di partenza solo il positivo; `\` alterna tutta l'anteprima tra
         # "dopo" e "prima"
@@ -1060,9 +1069,10 @@ class DevelopPage(QWidget):
         editable = has_frame and self.edit_error is None and self.can_rotate()
         self.banner.setVisible(has_frame and self.edit_error is not None)
         if self.edit_error is not None:
+            # Senza il codice interno tra parentesi (il dettaglio resta in `edit_error`)
             self.banner_text.setText(self.tr(
-                "The saved settings of this frame cannot be read ({0}: {1}). The preview uses the "
-                "default settings; nothing has been changed.").format(self.edit_error.code, self.edit_error.detail))
+                "The saved settings of this frame cannot be read. The preview uses the default "
+                "settings; nothing has been changed."))
         self.panel.set_editable(editable)
         if not has_frame:
             self.roll_panel.set_roll({}, "", editable=False)
@@ -1100,7 +1110,9 @@ class DevelopPage(QWidget):
                 len(roll.get("used", [])), total)
         detection = measures.get("frames", {}).get(self.name, {}).get("detection")
         if detection is not None:
-            info["crop"] = self.tr("found") if detection.get("corners") else self.tr("not found")
+            # Fotogramma trovato ma scartato dalla regola di sicurezza: "non applicato"
+            info["crop"] = (self.tr("found") if detection.get("corners") else self.tr("not applied")
+                            if detection.get("crop_rejected") else self.tr("not found"))
             if detection.get("corners"):
                 info["straighten"] = f"{detection.get('angle', 0.0):+.1f}°".replace("-", "−")
                 bow = max(abs(v) for v in detection.get("bows", (0.0,)))
@@ -1283,6 +1295,7 @@ class DevelopPage(QWidget):
             item.setHidden(not shown)
             if not shown:
                 item.setSelected(False)
+        self.filmstrip.center_current()  # meno o più fotogrammi visibili: al centro o a scorrimento
 
     def selected_names(self) -> list[str]:
         """I fotogrammi selezionati nella striscia, in ordine; senza selezione il corrente."""
@@ -1305,7 +1318,10 @@ class DevelopPage(QWidget):
 
     def frame_menu(self):
         """Il tasto destro sulla striscia: lo stesso menu della Libreria."""
-        return build_frame_menu(self, self.set_pick, self._develop_current)
+        names = self.selected_names()
+        return build_frame_menu(self, self.set_pick, self._develop_current,
+                                lambda: self.removeFramesRequested.emit(self.roll_id, self.selected_names()),
+                                len(names), bool(names) and not self.measuring_text)
 
     def _develop_current(self) -> None:
         """"Open in Develop" dalla striscia: si è già nello Sviluppo, resta il fotogramma cliccato
@@ -1393,6 +1409,34 @@ class DevelopPage(QWidget):
             self.filmstrip.clear()
             self._show_nothing()
 
+    def frames_removed(self, roll_id: int, names: list[str]) -> None:
+        """Fotogrammi tolti dal catalogo: via i loro passi di Ctrl+Z, le miniature in
+        sospeso e le modifiche non salvate; se era aperto, si apre il vicino. Gli altri
+        fotogrammi non cambiano (stesse misure)."""
+        removed = set(names)
+        for steps in (self._undo, self._redo):
+            for key in [k for k in steps if k[0] == roll_id and k[1] in removed]:
+                del steps[key]
+        for key in [k for k in self._thumb_sent if k[0] == roll_id and k[1] in removed]:
+            del self._thumb_sent[key]
+        if roll_id in self._stale:
+            self._stale[roll_id] -= removed  # su disco l'ha già fatto il catalogo
+        if self.last_frame.get(roll_id) in removed:
+            self.last_frame.pop(roll_id)
+        if self.edit_key is not None and self.edit_key[0] == roll_id and self.edit_key[1] in removed:
+            self.save_timer.stop()  # niente da salvare per un fotogramma che non c'è più
+            self.dirty, self.edit_key, self.edit, self.edit_error = False, None, None, None
+        if roll_id != self.roll_id:
+            return
+        order = list(self.frames)
+        name = self.name
+        if name in removed:
+            first = order.index(name)
+            rest = ([n for n in order[first:] if n not in removed]
+                    + [n for n in reversed(order[:first]) if n not in removed])
+            name = rest[0] if rest else None
+        self.open_frame(roll_id, name)
+
     def remeasure(self) -> None:
         if self.roll_id is not None:
             self.remeasureRequested.emit(self.roll_id)
@@ -1431,14 +1475,14 @@ class DevelopPage(QWidget):
         if info is None and not codes:
             text, style = self.tr("Not measured yet"), "chipMuted"
         elif codes:
-            count = len(set(codes))
+            count = len(warning_texts(codes))  # stesso numero delle righe mostrate
             text = self.tr("1 warning") if count == 1 else self.tr("{0} warnings").format(count)
             style = "chipWarn"
         else:
             text, style = self.tr("Frame found") if info.found else self.tr("Frame not found"), (
                 "chipOk" if info.found else "chipWarn")
         self.chip.setText(("!  " if style == "chipWarn" else "✓  " if style == "chipOk" else "") + text)
-        self.chip.setToolTip("\n".join(warning_text(c) for c in dict.fromkeys(codes)))
+        self.chip.setToolTip("\n".join(warning_texts(codes)))
         self.chip.setAccessibleName(text + ". " + self.chip.toolTip())
         if self.chip.objectName() != style:
             self.chip.setObjectName(style)
@@ -1482,7 +1526,7 @@ class DevelopPage(QWidget):
         try:
             request = self._make_request(self.name, number)
         except RollSpecError as error:  # es. campo piatto o scatto di base spostati
-            self.preview.set_message(self.tr("The roll cannot be read ({0}):\n{1}").format(error.code, error.detail))
+            self.preview.set_message(self.tr("The roll cannot be read:\n{0}").format(error.detail))  # mai il codice interno
             return
         if request is None:
             self.preview.set_message(
@@ -1585,6 +1629,65 @@ class DevelopPage(QWidget):
         if request is not None and request.thumbnails:
             self.job.submit(replace(request, thumbnails_only=True))
 
+    def refresh_other_thumbnails(self) -> None:
+        """Le miniature del provino rimaste da rifare (`stale.json`) nei rullini non mostrati qui,
+        così dopo un riavvio non restano vecchie nella Libreria anche senza aprire quel rullino
+        nello Sviluppo. Un rullino alla volta, come richiesta solo di miniature (si ferma per le
+        richieste dell'utente); quelle già valide non si toccano."""
+        if self.stopped or self.catalog is None:
+            return
+        if self.job.running or self.panel.dragging() or self.splitter.dragging():
+            self.others_timer.start()  # prima il lavoro in corso
+            return
+        for roll in self.catalog.rolls():
+            if roll.id == self.roll_id or roll.id in self.measuring or roll.id in self._others_gave_up:
+                continue
+            request = self._stale_request(roll.id)
+            if request is None:
+                continue
+            names = frozenset(request.thumbnails)
+            if self._others_sent.get(roll.id) == names:  # tornato uguale: nessun progresso, basta
+                self._others_gave_up.add(roll.id)
+                continue
+            self._others_sent[roll.id] = names
+            self.job.submit(request)
+            return
+
+    def _job_idle(self, busy: bool) -> None:
+        """Lavoro tornato libero: il giro delle miniature riparte (anche se la richiesta è stata
+        fermata prima di fare una miniatura, quando `thumbnailsMade` non arriva). Fermata da una
+        richiesta dell'utente: non conta come mancanza di progresso."""
+        if busy or self.stopped:
+            return
+        if self.job.last_interrupted:
+            self._others_sent.clear()
+        self.others_timer.start()
+
+    def _stale_request(self, roll_id: int) -> PreviewRequest | None:
+        """Richiesta solo di miniature per le voci in sospeso di un rullino; None se non ce ne
+        sono o se le misure mancano / sono vecchie (allora restano in sospeso)."""
+        names = self._stale_of(roll_id)
+        present = {f.name for f in self.catalog.frames(roll_id)}
+        if names - present:  # fotogrammi tolti dal rullino: la voce non serve più
+            self._set_stale(roll_id, remove=names - present)
+        names = self._stale_of(roll_id) & present
+        if not names:
+            return None
+        try:
+            spec = self.catalog.roll_spec(roll_id)
+        except RollSpecError:
+            return None
+        measures = self.catalog.thumbnails.measures(roll_id)
+        if not spec.frames or not isinstance(measures, dict) or measures.get("measures_version") != MEASURES_VERSION:
+            return None
+        key = hashlib.sha256(json.dumps(measures, sort_keys=True).encode("utf-8")).hexdigest()[:16]
+        thumbs = {n: self.catalog.frame_settings(roll_id, n, fallback=True) for n in sorted(names)}
+        for n, settings in thumbs.items():
+            self._thumb_sent[(roll_id, n)] = settings_to_dict(settings)
+        return PreviewRequest(-1, roll_id, spec, spec.frames[0], next(iter(thumbs.values())), measures, key,
+                              thumbs, self.catalog.thumbnails, prefetch=True, thumbnails_only=True,
+                              optimized=self.optimized)
+
     def _remember(self, result: PreviewResult) -> tuple | None:
         """Tiene in memoria le ultime anteprime calcolate (MEMORY_FRAMES): positivo, immagine
         del confronto, confronto, istogramma, luci."""
@@ -1640,12 +1743,16 @@ class DevelopPage(QWidget):
         if self.stopped or roll_id not in {r.id for r in self.catalog.rolls()}:
             return
         done = []
+        present = {f.name for f in self.catalog.frames(roll_id)}
+        names = [n for n in names if n in present]  # tolto dal catalogo nel frattempo
         for name in names:
             sent = self._thumb_sent.pop((roll_id, name), None)
             current = self.catalog.frame_settings(roll_id, name, fallback=True)
             if sent == settings_to_dict(current):
                 done.append(name)  # altrimenti cambiato ancora: resta da rifare
         self._set_stale(roll_id, remove=done)
+        if done:
+            self._others_sent.pop(roll_id, None)  # progresso: il prossimo invio non è "tornato uguale"
         if roll_id == self.roll_id:  # le modifiche appena salvate: segno "modificato" aggiornato
             self._edits = roll_edits(self.catalog, self.roll_id)
         for name in names:
@@ -1656,6 +1763,7 @@ class DevelopPage(QWidget):
             self.thumbnailChanged.emit(roll_id, name)
         if self.stale_thumbnails and not self.thumb_timer.isActive():
             self.thumb_timer.start()  # cambiate ancora, o fermate da una richiesta dell'utente
+        self.others_timer.start()  # il prossimo rullino con miniature in sospeso
 
     def _show_result(self, result: PreviewResult) -> None:
         if self.stopped or result.name != self.name:
@@ -1685,6 +1793,7 @@ class DevelopPage(QWidget):
         self.prefetch_timer.stop()
         self.final_timer.stop()
         self.thumb_timer.stop()
+        self.others_timer.stop()
         self.job.stop()
 
     def current(self) -> tuple[int | None, str | None]:

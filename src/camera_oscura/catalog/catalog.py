@@ -313,6 +313,36 @@ class Catalog:
             self._db.execute("DELETE FROM rolls WHERE id = ?", (roll_id,))
         self.thumbnails.clear(roll_id)
 
+    def remove_frames(self, roll_id: int, names) -> None:
+        """Toglie questi fotogrammi dal rullino: dal file del rullino e dalle righe (P/X,
+        impostazioni, avvisi presi visione) in una transazione, poi miniature e voci in `stale.json`.
+        Il resto del rullino non cambia, nemmeno i numeri mostrati (un fotogramma senza etichetta
+        prende come etichetta il numero che aveva); le sessioni restano (anche vuote, con campo piatto e base);
+        le misure salvate NON si toccano: i livelli comuni restano finché non si rimisura.
+        Nome che non è un fotogramma (anche il campo piatto o la base): `not_found`; nessun nome o
+        tutti i fotogrammi: `invalid_value` (mai un rullino vuoto: si toglie il rullino). In caso
+        d'errore nulla cambia. Scansioni e originali non si toccano mai."""
+        names = list(dict.fromkeys(names))
+        present = {f.name for f in self.frames(roll_id)}  # rullino che non c'è: not_found
+        unknown = [n for n in names if n not in present]
+        if unknown:
+            raise CatalogError(ERR_NOT_FOUND, f"frame {unknown[0]}")
+        if not names or len(names) == len(present):
+            raise CatalogError(ERR_INVALID_VALUE, "frames: none, or all of the roll")
+        spec = self.roll_data(roll_id)
+        for number, item in enumerate(spec["frames"], start=1):
+            # i numeri che si vedono restano quelli (senza etichetta il provino numera per posizione)
+            if not str(item.get("label", "")):
+                item["label"] = str(number)
+        spec["frames"] = [item for item in spec["frames"] if Path(str(item["file"])).stem not in names]
+        text = self._spec_text(roll_id, spec)  # prima della transazione: la copia è un file
+        with self._db:
+            self._db.execute("BEGIN")
+            self._db.execute("UPDATE rolls SET spec = ? WHERE id = ?", (text, roll_id))
+            self._db.executemany("DELETE FROM frames WHERE roll_id = ? AND name = ?",
+                                 [(roll_id, n) for n in names])
+        self.thumbnails.remove_frames(roll_id, names)
+
     def rolls(self) -> list[CatalogRoll]:
         rows = self._db.execute("SELECT id, name, root FROM rolls ORDER BY id").fetchall()
         return [CatalogRoll(i, n, Path(r)) for i, n, r in rows]

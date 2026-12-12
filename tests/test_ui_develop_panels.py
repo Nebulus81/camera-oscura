@@ -138,7 +138,8 @@ def test_panels_generated_from_the_registry(window):
 ])
 def test_unreadable_saved_settings(app, window, tmp_path, monkeypatch, errors, stored, code):
     """ERRORE VOLUTO: impostazioni salvate con un cursore che non esiste più, fuori
-    intervallo o con un profilo cancellato: avviso con il codice, pannelli spenti, i cursori e
+    intervallo o con un profilo cancellato: avviso breve SENZA il codice interno (il codice
+    resta in `edit_error`), pannelli spenti, i cursori e
     la rotazione non riscrivono nulla; "Start again from defaults" (con conferma) le sostituisce."""
     roll_id = _fake_roll(window, tmp_path)
     text = json.dumps(stored)
@@ -147,7 +148,9 @@ def test_unreadable_saved_settings(app, window, tmp_path, monkeypatch, errors, s
     develop = window.develop
     _shown(app, window)
     assert develop.current() == (roll_id, "A")
-    assert develop.banner.isVisible() and code in develop.banner_text.text()
+    assert develop.banner.isVisible() and develop.edit_error.code == code
+    assert code not in develop.banner_text.text() and "(" not in develop.banner_text.text()
+    assert develop.banner_text.text().startswith("The saved settings of this frame cannot be read.")
     assert not develop.panel.slider_sections["basic"].body.isEnabled()
     slider = develop.panel.sliders["exposure"].slider
     develop._edited(EDIT_ADJUSTMENT, "exposure", 1.0)  # anche se arrivasse: ignorata
@@ -173,7 +176,9 @@ def test_roll_with_deleted_profile_in_develop(app, window, tmp_path, errors):
     window.open_in_develop(roll_id, "A")
     develop = window.develop
     assert "cannot be read" in develop.preview.message
-    assert develop.banner.isVisibleTo(window) and "unknown_profile" in develop.banner_text.text()
+    assert develop.banner.isVisibleTo(window) and develop.edit_error.code == "unknown_profile"
+    assert "unknown_profile" not in develop.banner_text.text()  # Nessun codice a schermo
+    assert "unknown_profile" not in develop.preview.message
 
 
 def test_slider_keys_double_click_wheel_and_save(app, window, tmp_path, errors):

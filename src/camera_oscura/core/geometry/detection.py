@@ -124,6 +124,11 @@ WARN_EDGE_UNCERTAIN = "frame_edge_uncertain"  # un bordo non si vede bene: posiz
 WARN_EDGES_NOT_VISIBLE = "frame_edges_not_visible"
 # Ritaglio con il margine fisso di resources/geometry_defaults.json.
 WARN_FIXED_MARGIN = "frame_fixed_margin"
+# Il fotogramma trovato non è credibile (proporzioni lontane da ogni formato vero o
+# troppa pellicola tolta): ritaglio scartato, si usa la scansione intera.
+WARN_CROP_REJECTED = "frame_crop_rejected"
+# Ritaglio trovato dal secondo tentativo (interruttore second_attempt nei dati, acceso): da controllare.
+WARN_SECOND_ATTEMPT = "frame_second_attempt"
 
 # Scansioni circa 1:1: la pellicola riempie il sensore se nella cornice esterna
 # dell'immagine (FILL_RING del lato lungo) OGNI lato ha almeno FILL_MIN_FILM di pixel di
@@ -137,35 +142,93 @@ FILL_MIN_FILM = 0.5
 # dell'immagine; prima può esserci l'ombra della finestra del porta-strisce (fino al 2,25%).
 EDGE_BAND_REACH = 0.03
 
-GEOMETRY_DEFAULTS_SCHEMA = 1
+GEOMETRY_DEFAULTS_SCHEMA = 2
 MAX_FILLS_SENSOR_MARGIN = 0.1
+# Limiti di buon senso dei valori della regola di sicurezza: fuori da questi il file
+# è rovinato e si rifiuta, non si "aggiusta".
+MAX_ASPECT_TOLERANCE = 0.25
+MAX_FORMAT_ASPECT = 10.0
 
 
 class GeometryDefaultsError(ValueError):
     """resources/geometry_defaults.json non valido."""
 
 
-def geometry_defaults_from_dict(data: dict) -> float:
-    """Controlla i valori di partenza della geometria; restituisce il margine fisso.
+@dataclass(frozen=True)
+class GeometryDefaults:
+    """I valori di partenza della geometria, letti da resources/geometry_defaults.json.
 
     fills_sensor_margin: quando la pellicola riempie il sensore (scansioni circa 1:1) il
     fotogramma è l'immagine meno questa frazione per lato (0,015 = 1,5%). Poi, come per ogni
     fotogramma, si toglie anche il margine normale (GeometrySettings.inset, 1%): in tutto
     circa il 2,5% per lato, quanto basta per la fascia chiara dell'ombra della finestra
-    (fino a circa 90 px su 4000)."""
+    (fino a circa 90 px su 4000).
+    format_aspects, aspect_tolerance, min_kept_film: la regola di sicurezza del ritaglio
+    (vedi _crop_is_credible); i motivi dei valori sono scritti nel file.
+    second_attempt: con il primo ritaglio scartato, si prova _second_candidate."""
+
+    fills_sensor_margin: float
+    format_aspects: tuple[float, ...]  # lato lungo / lato corto dei formati veri
+    aspect_tolerance: float  # scarto relativo accettato dalle proporzioni di un formato
+    min_kept_film: float  # frazione minima della pellicola visibile tenuta dal ritaglio
+    second_attempt: bool  # interruttore del secondo tentativo
+
+
+def _fraction(value, name: str, low: float, high: float, low_included: bool = True) -> float:
+    """Un numero con la virgola tra low e high (estremo alto escluso), altrimenti errore."""
+    ok = isinstance(value, float) and math.isfinite(value) and value < high
+    ok = ok and (value >= low if low_included else value > low)
+    if not ok:
+        raise GeometryDefaultsError(f"{name} (da {low} a {high})")
+    return value
+
+
+def geometry_defaults_from_dict(data: dict) -> GeometryDefaults:
+    """Controlla i valori di partenza della geometria: un valore mancante o assurdo è un
+    errore (mai una soglia inventata nel codice)."""
     if not isinstance(data, dict) or data.get("schema_version") != GEOMETRY_DEFAULTS_SCHEMA:
         raise GeometryDefaultsError("schema_version")
-    margin = data.get("fills_sensor_margin")
-    if not isinstance(margin, float) or not 0.0 <= margin < MAX_FILLS_SENSOR_MARGIN:
-        raise GeometryDefaultsError(f"fills_sensor_margin (da 0 a {MAX_FILLS_SENSOR_MARGIN})")
-    return margin
+    if set(data) - {"schema_version", "fills_sensor_margin", "crop_safety"}:
+        raise GeometryDefaultsError("voce sconosciuta")
+    margin = _fraction(data.get("fills_sensor_margin"), "fills_sensor_margin", 0.0, MAX_FILLS_SENSOR_MARGIN)
+    safety = data.get("crop_safety")
+    if not isinstance(safety, dict):
+        raise GeometryDefaultsError("crop_safety")
+    known = {"note", "formats_note", "formats", "aspect_tolerance", "min_kept_film",
+             "second_attempt_note", "second_attempt"}
+    if set(safety) - known:
+        raise GeometryDefaultsError("crop_safety: voce sconosciuta")
+    formats = safety.get("formats")
+    if not isinstance(formats, dict) or not formats:
+        raise GeometryDefaultsError("crop_safety.formats")
+    aspects = []
+    for name, size in formats.items():
+        valid = (isinstance(size, list) and len(size) == 2
+                 and all(isinstance(v, (int, float)) and not isinstance(v, bool)
+                         and math.isfinite(v) and v > 0 for v in size))
+        aspect = max(size) / min(size) if valid else 0.0
+        if not valid or aspect > MAX_FORMAT_ASPECT:
+            raise GeometryDefaultsError(f"crop_safety.formats.{name}")
+        aspects.append(aspect)
+    tolerance = _fraction(safety.get("aspect_tolerance"), "crop_safety.aspect_tolerance", 0.0,
+                          MAX_ASPECT_TOLERANCE, low_included=False)
+    kept = _fraction(safety.get("min_kept_film"), "crop_safety.min_kept_film", 0.0, 1.0, low_included=False)
+    second = safety.get("second_attempt")
+    if not isinstance(second, bool):
+        raise GeometryDefaultsError("crop_safety.second_attempt (true o false)")
+    return GeometryDefaults(margin, tuple(aspects), tolerance, kept, second)
 
 
 @lru_cache(maxsize=1)
-def fills_sensor_margin() -> float:
-    """Il margine fisso per lato delle scansioni che riempiono il sensore (dai dati)."""
+def geometry_defaults() -> GeometryDefaults:
+    """I valori di partenza della geometria (dal file incluso nell'app)."""
     path = resources.files("camera_oscura") / "resources" / "geometry_defaults.json"
     return geometry_defaults_from_dict(json.loads(path.read_text(encoding="utf-8")))
+
+
+def fills_sensor_margin() -> float:
+    """Il margine fisso per lato delle scansioni che riempiono il sensore (dai dati)."""
+    return geometry_defaults().fills_sensor_margin
 
 
 @dataclass(frozen=True)
@@ -196,6 +259,11 @@ class FrameDetection:
     # (fixed_margin); altrimenti nessun fotogramma (corners None), ritaglio a mano.
     fills_sensor: bool = False
     fixed_margin: bool = False
+    # Un fotogramma è stato trovato ma non è credibile (_crop_is_credible): corners
+    # è None e nessuna correzione automatica usa i suoi bordi.
+    crop_rejected: bool = False
+    # Il ritaglio viene dal secondo tentativo (il primo era stato scartato)
+    second_attempt: bool = False
 
     @property
     def found(self) -> bool:
@@ -221,9 +289,11 @@ class FrameDetection:
         """Codici dei problemi (l'interfaccia li traduce); vuoto = tutto a posto."""
         if self.fills_sensor:
             return [WARN_EDGES_NOT_VISIBLE] + ([WARN_FIXED_MARGIN] if self.fixed_margin else [])
+        if self.crop_rejected:
+            return [WARN_CROP_REJECTED]
         if not self.found:
             return [WARN_NOT_FOUND]
-        found = []
+        found = [WARN_SECOND_ATTEMPT] if self.second_attempt else []
         if self.cut_is_anomalous:
             found.append(WARN_CUT)
         if self.uncertain_sides:
@@ -297,6 +367,18 @@ def detect_frame(
     found = _find_frame(maps, expected_aspect)
     if found is None:
         return NOT_FOUND
+    defaults = geometry_defaults()
+    second_attempt = False
+    if not _crop_is_credible(maps, found[0], defaults):
+        # Bordi sbagliati. Se l'interruttore è acceso si prova il secondo candidato,
+        # con la STESSA regola. Altrimenti niente ritaglio, e per prudenza nemmeno
+        # raddrizzamento, prospettiva, curvatura o rotazione automatica, dagli stessi bordi.
+        second = _second_candidate(maps) if defaults.second_attempt else None
+        if second is None or not _crop_is_credible(maps, second[0], defaults):
+            return FrameDetection(corners=None, crop_rejected=True)
+        # I bordi del secondo candidato sono quelli veri della pellicola (non zone della foto):
+        # raddrizzamento e il resto restano accesi come per un fotogramma trovato al primo colpo.
+        found, second_attempt = second, True
     corners_d, bows_px, cut_sides, uncertain, film_end = found
 
     # Dalla copia raddrizzata alla copia ridotta originale, poi in coordinate relative.
@@ -319,6 +401,7 @@ def detect_frame(
         uncertain_sides=uncertain,
         film_end_sides=film_end,
         aspect_error=None if expected_aspect is None else _aspect_error(found, expected_aspect),
+        second_attempt=second_attempt,
     )
 
 
@@ -473,6 +556,33 @@ def _aspect_error(found, expected_aspect: float | None) -> float:
     return abs(max(width, height) / max(min(width, height), 1e-6) - expected_aspect)
 
 
+def _crop_is_credible(maps: _Maps, corners: np.ndarray, defaults: GeometryDefaults) -> bool:
+    """Regola di sicurezza del ritaglio automatico.
+
+    Il fotogramma trovato è credibile se (1) le sue proporzioni (lato lungo / lato corto, così
+    vale anche in verticale) stanno entro aspect_tolerance da quelle di almeno un formato vero,
+    e (2) tiene almeno min_kept_film della pellicola visibile (il contorno della pellicola nelle
+    mappe). Un ritaglio che tiene poco della pellicola con proporzioni plausibili (un quadrato
+    dentro un fotogramma che riempie la scansione) nasce da false strisce di base."""
+    width, height = _frame_size(corners)
+    aspect = max(width, height) / max(min(width, height), 1e-6)
+    if not any(abs(aspect / f - 1) <= defaults.aspect_tolerance for f in defaults.format_aspects):
+        return False
+    film = float(maps.region.sum())
+    return film > 0 and cv2.contourArea(corners.astype(np.float32)) / film >= defaults.min_kept_film
+
+
+def _second_candidate(maps: _Maps):
+    """Secondo tentativo: il fotogramma dalla prima all'ultima colonna e riga di
+    immagine, scavalcando le zone uniformi della foto prese per strisce di base (la causa dei
+    ritagli scartati sui CineStill 01, 10, 11, 13). Stesso formato di _find_frame, o None."""
+    runs = _find_runs(maps, whole=True)
+    if runs is None:
+        return None
+    found = _refine(maps, *runs)
+    return None if _only_base(maps, found[0]) else found
+
+
 def _plausible(found, expected_aspect: float | None) -> bool:
     """Il fotogramma trovato è credibile? Proporzioni vicine a quelle attese e lati poco curvi."""
     bows = _relative_bows(found[0], found[1])
@@ -569,8 +679,8 @@ def _merge_band(cols: _Run, rows: _Run, side: str) -> tuple[_Run, _Run] | None:
     return (cols, run) if side in ("top", "bottom") else (run, rows)
 
 
-def _find_runs(maps: _Maps) -> tuple[_Run, _Run] | None:
-    """Le fasce grossolane del fotogramma: (colonne, righe), oppure None."""
+def _find_runs(maps: _Maps, whole: bool = False) -> tuple[_Run, _Run] | None:
+    """Le fasce grossolane del fotogramma: (colonne, righe), oppure None. whole: vedi _find_run."""
     rows = np.nonzero(maps.region.any(axis=1))[0]
     if rows.size == 0:
         return None
@@ -581,14 +691,14 @@ def _find_runs(maps: _Maps) -> tuple[_Run, _Run] | None:
 
     col_run = row_run = None
     for _ in range(2):
-        col_run = _find_run(maps, axis=0, cross=row_range)
+        col_run = _find_run(maps, axis=0, cross=row_range, span=whole)
         if col_run is None:
             return None
-        row_run = _find_run(maps, axis=1, cross=_trim(col_run))
+        row_run = _find_run(maps, axis=1, cross=_trim(col_run), span=whole)
         if row_run is None:
             return None
         row_range = _trim(row_run)
-    col_run = _find_run(maps, axis=0, cross=row_range)
+    col_run = _find_run(maps, axis=0, cross=row_range, span=whole)
     if col_run is None:
         return None
 
@@ -624,10 +734,12 @@ def _trim(run: _Run) -> tuple[int, int]:
     return run.start + margin, run.stop - margin
 
 
-def _find_run(maps: _Maps, axis: int, cross: tuple[int, int]) -> _Run | None:
+def _find_run(maps: _Maps, axis: int, cross: tuple[int, int], span: bool = False) -> _Run | None:
     """La fascia più lunga di colonne (axis=0) o righe (axis=1) che non sono base.
 
     cross: l'intervallo di righe (o colonne) su cui si guarda ogni colonna (o riga).
+    span (secondo tentativo): dalla prima all'ultima colonna (o riga) di immagine,
+    scavalcando le strisce "di base" interne (zone uniformi della foto prese per base).
     """
     start, stop = cross
     if stop - start < 4:
@@ -667,7 +779,7 @@ def _find_run(maps: _Maps, axis: int, cross: tuple[int, int]) -> _Run | None:
     runs = _runs(image)
     if not runs:
         return None
-    a, b = max(runs, key=lambda r: r[1] - r[0])
+    a, b = (runs[0][0], runs[-1][1]) if span else max(runs, key=lambda r: r[1] - r[0])
     before = band[:a][::-1]
     after = band[b:]
     return _Run(

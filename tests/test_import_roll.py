@@ -209,3 +209,37 @@ def test_build_thumbnails_real_roll(tmp_path):
             build_thumbnails(catalog.roll_spec(roll_id), settings, catalog.thumbnails, roll_id,
                              cancelled=lambda: True)
     assert [hashlib.sha256(p.read_bytes()).hexdigest() for p in originals] == before
+
+
+def test_import_takes_only_raw_files(tmp_path):
+    """Importa prende solo i RAW; JPEG, XMP e altri file accanto non diventano fotogrammi."""
+    folder = _files(tmp_path / "s1", "A.CR3", "A.xmp", "A.JPG", "b.jpeg", "C.DNG", "note.txt")
+    data = import_roll_data(tmp_path / "s1", [ImportSession(folder)], "kodak-gold-200")
+    assert sorted(f["file"] for f in data["frames"]) == ["A.CR3", "C.DNG"]
+
+
+@pytest.mark.skipif(not (ROLL / "scan_03.CR3").exists(), reason="scansioni del rullino non presenti")
+def test_dng_that_is_not_a_scan_never_stops_the_roll(tmp_path):
+    """ERRORE VOLUTO: un DNG esportato (positivo, già sviluppato) e un DNG rovinato nel
+    rullino: l'import va avanti, nessuna eccezione; il fotogramma vero resta misurato."""
+    import numpy as np
+
+    from camera_oscura.core.color import XYZ_D50_TO_PROPHOTO
+    from camera_oscura.core.export.dng import ILLUMINANT_D50, DngColor, write_linear_dng
+
+    folder = tmp_path / "s1"
+    folder.mkdir()
+    (folder / "scan_03.CR3").write_bytes((ROLL / "scan_03.CR3").read_bytes())
+    ramp = np.linspace(0.05, 0.9, 300 * 200 * 3, dtype=np.float32).reshape(200, 300, 3)
+    write_linear_dng(folder / "EXPORT.DNG", ramp, DngColor(XYZ_D50_TO_PROPHOTO, ILLUMINANT_D50, (1, 1, 1)))
+    (folder / "BROKEN.DNG").write_bytes(b"II*\x00not a dng at all")
+    data = import_roll_data(folder, [ImportSession(folder)], "kodak-gold-200")
+    assert len(data["frames"]) == 3
+    with Catalog(tmp_path / "catalog.sqlite") as catalog:
+        roll_id = catalog.add_roll(data, folder, "misto")
+        settings = {f.name: catalog.frame_settings(roll_id, f.name) for f in catalog.frames(roll_id)}
+        info = build_thumbnails(catalog.roll_spec(roll_id), settings, catalog.thumbnails, roll_id)
+        assert info.frames == 3
+        assert catalog.thumbnails.frame_info(roll_id, "BROKEN").error == "scan_unreadable"
+        assert catalog.thumbnails.frame_info(roll_id, "EXPORT") is not None  # misurato o con errore, mai un crash
+        assert catalog.thumbnails.frame_info(roll_id, "scan_03").found

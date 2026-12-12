@@ -404,7 +404,7 @@ def test_seen_badge_no_tooltip_and_flash(app, settings, tmp_path, monkeypatch, e
     monkeypatch.setattr(motion, "busy", None)
     lib._acknowledge() if hasattr(lib, "_acknowledge") else lib.ack_button.click()
     badge = lib.seen_badge
-    assert badge.isVisible() and badge.toolTip() == "" and "looks cut" in badge.accessibleDescription()
+    assert badge.isVisible() and badge.toolTip() == "" and "more than usual" in badge.accessibleDescription()
     flashes = []
     end = time.perf_counter() + motion.FLASH_MS / 1000 + 0.6  # lampeggio in dissolvenza, più lento
     while time.perf_counter() < end:

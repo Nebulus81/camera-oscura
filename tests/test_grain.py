@@ -190,7 +190,10 @@ def test_bigger_size_and_roughness_mean_coarser_grain():
         return cv2.GaussianBlur(g, (0, 0), 4).std() / g.std()
 
     assert coarse({"grain_size": 80, "grain_roughness": 50}) > coarse({"grain_size": 10, "grain_roughness": 50})
-    assert coarse({"grain_size": 25, "grain_roughness": 100}) > coarse({"grain_size": 25, "grain_roughness": 0})
+    # Ruvidezza a Dimensione 75: granelli veri di 2 e 4 px su 900. A Dimensione 25 tutti e due gli
+    # strati sono rumore per pixel su un'immagine così piccola e il confronto dipendeva dal seme
+    # (passava con circa metà dei semi); qui su 200 semi il rapporto è almeno 1,53.
+    assert coarse({"grain_size": 75, "grain_roughness": 100}) > 1.3 * coarse({"grain_size": 75, "grain_roughness": 0})
 
 
 def test_before_has_no_grain():

@@ -1,6 +1,5 @@
-"""La finestra Impostazioni (sette pagine: Generale, Aspetto, Sviluppo, Importazione ed
-esportazione, Catalogo e dati,
-Scorciatoie, Informazioni).
+"""La finestra Impostazioni (otto pagine: Generale, Aspetto, Sviluppo, Importazione ed
+esportazione, Catalogo e dati, Scorciatoie, Avanzate, Informazioni).
 
 Regola: SOLO comandi che funzionano già o costano poco, niente
 comandi finti o spenti. Le voci che arrivano con le loro funzioni (un solo pannello aperto,
@@ -16,7 +15,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QT_TRANSLATE_NOOP, QSize, Qt, QUrl
+from PySide6.QtCore import QT_TRANSLATE_NOOP, QCoreApplication, QSize, Qt, QUrl
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QIcon, QKeySequence
 from PySide6.QtWidgets import (
     QButtonGroup, QCheckBox, QComboBox, QDialog, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
@@ -28,14 +27,18 @@ from camera_oscura.ui.prefs import pref_bool
 from camera_oscura.ui.themes.theme import DEFAULT_THEME, THEME_IDS, ThemeError, load_theme, theme_swatch
 from camera_oscura.ui.widgets.notes import restart_note
 from camera_oscura.ui.widgets.segments import equal_segments
+from camera_oscura.ui.window_place import fit_dialog
+from camera_oscura.version import project_url, releases_url
 
 # Pagine, nell'ordine in cui si mostrano (id usati da open_page, es. Aiuto › Scorciatoie)
-PAGE_GENERAL, PAGE_APPEARANCE, PAGE_DEVELOP, PAGE_FILES, PAGE_CATALOG, PAGE_SHORTCUTS, PAGE_ABOUT = (
-    "general", "appearance", "develop", "files", "catalog", "shortcuts", "about")
-PAGES = (PAGE_GENERAL, PAGE_APPEARANCE, PAGE_DEVELOP, PAGE_FILES, PAGE_CATALOG, PAGE_SHORTCUTS, PAGE_ABOUT)
+PAGE_GENERAL, PAGE_APPEARANCE, PAGE_DEVELOP, PAGE_FILES, PAGE_CATALOG, PAGE_SHORTCUTS, PAGE_ADVANCED, PAGE_ABOUT = (
+    "general", "appearance", "develop", "files", "catalog", "shortcuts", "advanced", "about")
+PAGES = (PAGE_GENERAL, PAGE_APPEARANCE, PAGE_DEVELOP, PAGE_FILES, PAGE_CATALOG, PAGE_SHORTCUTS, PAGE_ADVANCED,
+         PAGE_ABOUT)
 REOPEN_KEY = "session/reopen"  # riapri l'ultimo rullino e fotogramma all'avvio (di partenza sì)
 TIPS_KEY = "general/show_tips"  # pallini ⓘ e spiegazioni al passaggio del mouse (di partenza sì)
 IMPORT_FOLDER_KEY = "import/folder"  # dove la finestra Importa comincia a cercare
+ENGINE_KEY = "advanced/engine"  # motore di calcolo, python o rust (core/native.py); vale dal riavvio
 
 
 def tips_on(prefs) -> bool:
@@ -66,6 +69,35 @@ LEGAL_FILES = (
     ("LICENSE", QT_TRANSLATE_NOOP("SettingsDialog", "License")),
     ("THIRD_PARTY_NOTICES.md", QT_TRANSLATE_NOOP("SettingsDialog", "Third-party notices")),
 )
+
+# Pulsanti in Informazioni: chiave di [project.urls] in pyproject.toml, testo
+PROJECT_LINKS = (
+    ("Homepage", QT_TRANSLATE_NOOP("SettingsDialog", "Project page")),
+    ("Issues", QT_TRANSLATE_NOOP("SettingsDialog", "Report a problem")),
+)
+UPDATES_KEY = "Updates"
+UPDATES_LABEL = QT_TRANSLATE_NOOP("SettingsDialog", "Check for updates")
+
+
+def about_links() -> list[tuple[str, str, str | None]]:
+    """(chiave, testo da tradurre, indirizzo o None) dei link di Informazioni: pagina del progetto e
+    segnalazioni dai metadati del pacchetto, aggiornamenti dall'indirizzo fisso nel codice."""
+    return [(key, label, project_url(key)) for key, label in PROJECT_LINKS] + [
+        (UPDATES_KEY, UPDATES_LABEL, releases_url())]
+
+
+def open_link(parent: QWidget, url: str) -> QMessageBox | None:
+    """Apre `url` nel browser di sistema (l'app resta offline). Se il browser non si apre: un
+    messaggio con l'indirizzo da copiare, che non blocca; restituito per i test."""
+    if QDesktopServices.openUrl(QUrl(url)):
+        return None
+    text = QCoreApplication.translate(
+        "SettingsDialog", "The browser could not be opened. You can copy the address: {0}").format(url)
+    box = QMessageBox(QMessageBox.Warning, "Camera Oscura", text, QMessageBox.Ok, parent)
+    box.setTextInteractionFlags(Qt.TextSelectableByMouse)
+    box.setAttribute(Qt.WA_DeleteOnClose)
+    box.open()
+    return box
 
 
 def legal_path(name: str) -> Path | None:
@@ -141,6 +173,7 @@ class SettingsDialog(QDialog):
         self.setWindowTitle(self.tr("Settings"))
         self.setMinimumSize(820, 560)
         self.resize(900, 640)
+        fit_dialog(self)  # schermi stretti
 
         col = QVBoxLayout(self)
         col.setContentsMargins(0, 0, 0, 0)
@@ -163,10 +196,10 @@ class SettingsDialog(QDialog):
         names = {PAGE_GENERAL: self.tr("General"), PAGE_APPEARANCE: self.tr("Appearance"),
                  PAGE_DEVELOP: self.tr("Develop"), PAGE_FILES: self.tr("Import and export"),
                  PAGE_CATALOG: self.tr("Catalog and data"), PAGE_SHORTCUTS: self.tr("Keyboard Shortcuts"),
-                 PAGE_ABOUT: self.tr("About")}
+                 PAGE_ADVANCED: self.tr("Advanced"), PAGE_ABOUT: self.tr("About")}
         builders = {PAGE_GENERAL: self._general, PAGE_APPEARANCE: self._appearance, PAGE_DEVELOP: self._develop,
                     PAGE_FILES: self._files, PAGE_CATALOG: self._catalog, PAGE_SHORTCUTS: self._shortcuts,
-                    PAGE_ABOUT: self._about}
+                    PAGE_ADVANCED: self._advanced, PAGE_ABOUT: self._about}
         for page in PAGES:
             item = QListWidgetItem(names[page])
             item.setSizeHint(QSize(0, 36))
@@ -635,6 +668,47 @@ class SettingsDialog(QDialog):
         line.addWidget(_keys(*keys))
         layout.addWidget(row)
 
+    def _advanced(self, layout: QVBoxLayout) -> None:
+        """Motore di calcolo, per chi prova la beta. L'opzione Rust resta cliccabile
+        anche se il modulo manca: lo stato scritto sotto spiega perché si usa Python (una voce
+        spenta non prende il focus e non dice il motivo)."""
+        from camera_oscura.core import native
+        layout.addWidget(card_title(self.tr("Calculation engine")))
+        self.engine = self._segment(layout, self.tr("Engine"), ENGINE_KEY, [
+            (native.ENGINE_PYTHON, "Python"), (native.ENGINE_RUST, self.tr("Rust (test)"))], native.ENGINE_PYTHON)
+        self.engine_status = _hint(self._engine_status(native.current()))
+        self.engine_status.setObjectName("engineStatus")
+        for button in self.engine.buttons():
+            button.setAccessibleDescription(self.engine_status.text())
+        layout.addWidget(self.engine_status)
+        self.engine_note = restart_note(self.tr("The engine will change at the next start."), self._restart_now)
+        self.engine_note.hide()
+        layout.addWidget(self.engine_note)
+        self.engine.idClicked.connect(self._engine_changed)
+        layout.addWidget(_hint(self.tr(
+            "For those trying the beta. Python is the usual engine. Rust is the new engine being built in "
+            "this version: it does only the parts already confirmed identical to Python, and if something goes "
+            "wrong Camera Oscura goes back to Python on its own.")))
+
+    def _engine_status(self, engine) -> str:
+        """Motore in uso e disponibilità di Rust; se Rust non si può usare, solo il motivo (che
+        dice già che si usa Python)."""
+        from camera_oscura.core import native
+        if engine.probe.available:
+            in_use = self.tr("In use now: %1.").replace("%1", "Rust" if engine.active == native.ENGINE_RUST else "Python")
+            available = self.tr("Rust is available in this installation.")
+            return in_use + " " + available
+        return {
+            native.ERR_LOAD_FAILED: self.tr("Rust could not be loaded in this installation: Python is used."),
+            native.ERR_INTERFACE: self.tr(
+                "The Rust part of this installation belongs to another version of Camera Oscura: Python is used."),
+        }.get(engine.probe.error, self.tr("Rust is not available in this installation: Python is used."))
+
+    def _engine_changed(self, index: int) -> None:
+        from camera_oscura.core import native
+        self.prefs.sync()  # scritta subito: deve esserci anche se l'app riparte adesso
+        self.engine_note.setVisible(native.ENGINES[index] != native.current().chosen)
+
     def _about(self, layout: QVBoxLayout) -> None:
         from camera_oscura.ui.main_window import SafelightDot, app_version
         logo = QHBoxLayout()
@@ -648,8 +722,28 @@ class SettingsDialog(QDialog):
         layout.addLayout(logo)
         self.version_label = _hint(self.tr("Version {0} · offline, no account, no connection").format(app_version()))
         layout.addWidget(self.version_label)
-        layout.addWidget(_hint(self.tr("Turns film negative scans made with a digital camera into files ready "
-                                       "for Lightroom.")))
+        layout.addWidget(_hint(self.tr("From camera-scanned film negatives to finished photos: a JPEG to share, "
+                                       "or a DNG for Lightroom.")))
+        # Aprono il browser di sistema: l'app resta offline
+        links = QHBoxLayout()
+        self.link_buttons: dict[str, QPushButton] = {}
+        for key, label, url in about_links():
+            button = QPushButton(self.tr(label))
+            button.setEnabled(url is not None)
+            if url is None:
+                tip = self.tr("The address is missing in this copy of the program.")
+            elif key == UPDATES_KEY:
+                tip = self.tr("Opens the releases page in the browser, where you can compare your version ({0}) "
+                              "with the latest one. Camera Oscura never connects to the internet by itself."
+                              ).format(app_version())
+            else:
+                tip = self.tr("Opens {0} in the browser.").format(url)
+            button.setToolTip(tip)
+            button.clicked.connect(lambda _=False, u=url: open_link(self, u))
+            links.addWidget(button)
+            self.link_buttons[key] = button
+        links.addStretch(1)
+        layout.addLayout(links)
         layout.addWidget(card_title(self.tr("Credits")))
         self.credits_box = QFrame()
         self.credits_box.setObjectName("creditsBox")
@@ -679,7 +773,8 @@ class SettingsDialog(QDialog):
             self.legal_buttons[name] = button
         buttons.addStretch(1)
         layout.addLayout(buttons)
-        layout.addWidget(_hint(self.tr("The licence texts of the fonts are next to them, in resources/fonts.")))
+        layout.addWidget(_hint(self.tr("The licence texts of the fonts are included with the program, next to "
+                                       "the font files.")))
 
     @staticmethod
     def _pair(left_text: str, right_text: str) -> QFrame:

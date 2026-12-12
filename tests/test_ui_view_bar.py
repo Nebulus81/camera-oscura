@@ -329,7 +329,10 @@ def test_rotten_window_preferences(app, settings, geometry, maximized):
     _run(app, 50)
     screen = QApplication.primaryScreen().availableGeometry()
     assert not w.isMaximized()
-    assert abs(w.geometry().center().x() - screen.center().x()) <= 2
+    assert w.width() == w.minimumWidth()  # centrata già con la larghezza vera, non cresciuta dopo
+    # 3 px: la piattaforma "offscreen" sposta ogni finestra di 2 px (cornice finta), più mezzo
+    # pixel di arrotondamento con una larghezza dispari (es. 1341 px)
+    assert abs(w.geometry().center().x() - screen.center().x()) <= 3
     w.close()
 
 

@@ -16,6 +16,8 @@ import sys
 from PySide6.QtCore import QEvent, QObject, Qt
 from PySide6.QtWidgets import QApplication, QWidget
 
+from camera_oscura.ui.event_router import route_events
+
 DARK_MODE, DARK_MODE_OLD = 20, 19
 BORDER_COLOR, CAPTION_COLOR, TEXT_COLOR = 34, 35, 36
 
@@ -98,5 +100,5 @@ def title_bars() -> TitleBars:
     app = QApplication.instance()
     if not hasattr(app, "title_bars"):
         app.title_bars = TitleBars(app)
-        app.installEventFilter(app.title_bars)
+        route_events(app.title_bars, (QEvent.Show,))
     return app.title_bars

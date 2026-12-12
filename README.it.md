@@ -1,29 +1,40 @@
 # Camera Oscura
 
-**Converte le scansioni dei negativi fatte con una fotocamera digitale in file pronti per
-Lightroom.**
+**Dalle scansioni dei negativi fatte con la fotocamera a foto finite: un JPEG da condividere
+o un DNG per Lightroom.**
 
-*Mettici le scansioni dei tuoi negativi: ne esce un file pronto, come se l'avessi scattato in
-RAW con la tua mirrorless.*
+*Mettici le scansioni dei tuoi negativi: ne esce un file pronto — un JPEG da condividere, o un
+DNG da lavorare come un RAW della tua mirrorless.*
 
 [Read in English](README.md)
 
 ![Sviluppo: un fotogramma con i pannelli dei dati del rullino, della conversione e delle regolazioni e la striscia](docs/screenshots/develop-dark.png)
 
-Camera Oscura è un'app gratuita per Windows pensata per chi scansiona la pellicola con la
-propria fotocamera digitale. Legge i RAW delle scansioni, corregge la luce del tuo banco,
-toglie la maschera arancione e inverte il negativo, poi scrive un **DNG lineare** che in
-Lightroom si comporta come un RAW: temperatura, tinta, esposizione, luci e gli altri cursori
-funzionano anche lì.
+Camera Oscura è un'app gratuita per Windows, che funziona senza internet, per chi scansiona
+i negativi con la propria fotocamera digitale. Importi un rullino e la conversione la fa lei:
+uniforma la luce del tuo banco (se aggiungi uno scatto del pannello luminoso vuoto), toglie la
+maschera arancione e inverte ogni fotogramma con livelli comuni a tutto il rullino, così i
+colori restano coerenti. Poi la usi come preferisci: esporti subito senza toccare un cursore;
+ritocchi le regolazioni di base ed esporti un JPEG, anche con la cornice della pellicola;
+oppure esporti un DNG lineare che in Lightroom si apre come un RAW, con tutte le regolazioni
+ancora modificabili. Tutto resta sul tuo computer: nessun account, nessun cloud, nessuna
+connessione.
 
-È un'app di conversione, non un editor: ti dà un punto di partenza pulito e coerente per
-tutto il rullino, e il ritocco creativo si fa dopo, in Lightroom (o in qualunque programma
-che legge i DNG). Se ti servono solo i JPEG, le regolazioni di base ci sono comunque.
+Lavora sulla foto intera (toni, colore, geometria, grana): niente maschere, pennelli o ritocchi
+locali. Per quelli esporti il DNG e continui in Lightroom o in un altro programma.
 
-Tutto resta sul tuo computer: nessun account, nessun cloud, nessuna connessione.
 L'interfaccia è in italiano e in inglese, con un tema scuro e uno chiaro.
 
 *Le schermate mostrano l'interfaccia in inglese.*
+
+## Tre modi di usarla
+
+1. **Converti ed esporta.** Importi, controlli il provino, esporti: la conversione da sola ti
+   dà già un file finito.
+2. **Direttamente il JPEG.** Ritocchi i cursori di base e la grana, poi esporti un JPEG (sRGB
+   o Adobe RGB), anche con la cornice della pellicola.
+3. **DNG per Lightroom.** Esporti un DNG lineare: ogni regolazione è un'impostazione di
+   Lightroom, così lo lavori come un RAW della tua mirrorless.
 
 ## Come funziona
 
@@ -34,7 +45,7 @@ L'interfaccia è in italiano e in inglese, con un tema scuro e uno chiaro.
    scansione, gli scatti del campo piatto e della base, se li hai.
 3. Camera Oscura **misura il rullino**: trova ogni fotogramma nella scansione, il colore della
    base e livelli comuni a tutto il rullino, e mostra il rullino come un provino a contatto.
-4. **Controlla ogni fotogramma nello Sviluppo**: la conversione è già fatta; ritocca ritaglio,
+4. **Controlla ogni fotogramma nello Sviluppo**: la conversione è già fatta; ritocca geometria,
    rotazione o i cursori di base solo dove vuoi.
 5. **Esporta** i DNG lineari e importali in Lightroom, oppure esporta TIFF o JPEG.
 
@@ -46,7 +57,8 @@ L'interfaccia è in italiano e in inglese, con un tema scuro e uno chiaro.
 
 Ogni rullino si vede a strisce da sei fotogrammi, come un provino a contatto. Segna i
 fotogrammi da tenere (P) o da scartare (X), filtrali e vedi subito quali hanno un avviso (per
-esempio un fotogramma non trovato nella scansione).
+esempio un fotogramma non trovato nella scansione). Puoi togliere i fotogrammi importati per
+sbaglio e rimisurare il rullino quando vuoi.
 
 ### Dal negativo al positivo
 
@@ -67,8 +79,8 @@ La conversione lavora sui dati lineari del RAW, prima di ogni curva:
   esposizione restano come erano, come in un RAW.
 - **Profili pellicola**: Generic C-41 e Kodak Gold 200 (tutti e due ancora stime, non tarati
   su una tavola dei colori). Usa il profilo della pellicola che hai davvero usato.
-- **Profilo di resa** *Neutro*, incorporato nel DNG; *Standard* e *Vivido* sono previsti per
-  la versione 0.2.
+- **Profilo di resa** *Neutro*, incorporato nel DNG; *Standard* e *Vivido* arriveranno in
+  una prossima versione.
 
 L'istogramma mostra quanta parte del fotogramma è sopra il bianco ma ancora **recuperabile**
 nel DNG, e quanta è **persa**.
@@ -162,24 +174,26 @@ vuoti non si scrivono.
   modificabili in Lightroom.
 - **TIFF 16 bit** (ProPhoto RGB) e **JPEG** (sRGB o Adobe RGB, quattro livelli di qualità),
   anche come JPEG in più accanto al DNG, con il lato lungo a scelta (2160 o 1080 px).
-- Una **cornice pellicola** facoltativa per i JPEG.
+- Una **cornice pellicola** facoltativa per i JPEG: una striscia 35 mm per le foto 3:2 e
+  panoramiche, una cornice da medio formato per le altre forme.
 - Nomi dei file da un modello, e mai sovrascritti senza chiedere.
 
 ## Scaricare e installare
 
 Requisiti: un PC a 64 bit con **Windows 10 o 11**. Non serve Python né altri programmi.
 
-Limite noto della versione 0.1: la finestra chiede almeno circa 1269 px di larghezza in
-italiano (1223 in inglese) con i pannelli laterali della Libreria aperti. Sugli schermi più
-stretti (per esempio 1366 px al 125%) chiudi un pannello laterale. Da migliorare nella versione
-0.2.
+Con i due pannelli laterali della Libreria aperti la finestra chiede almeno circa 1320 px di
+larghezza in italiano (1246 in inglese). Sugli schermi più stretti la Libreria tiene aperto un
+pannello laterale alla volta (aprendone uno si chiude l'altro), mentre lo Sviluppo li tiene
+tutti e due; funziona fino a 1366 × 768 al 125%, e le finestre Importa, Esporta e Impostazioni
+scorrono.
 
 Dalla pagina [Releases](https://github.com/Nebulus81/camera-oscura/releases) scarica uno dei due:
 
-- `CameraOscura-0.1.0-Setup.exe` — il programma di installazione: chiede i diritti di
+- `CameraOscura-<versione>-Setup.exe` — il programma di installazione: chiede i diritti di
   amministratore e installa il programma per tutti gli utenti in
   `C:\Program Files\Camera Oscura` (collegamento nel menu Start, disinstallazione).
-- `CameraOscura-0.1.0-Portable.zip` — la versione portatile: estrai lo zip dove vuoi (anche
+- `CameraOscura-<versione>-Portable.zip` — la versione portatile: estrai lo zip dove vuoi (anche
   su una chiavetta) e avvia `Camera Oscura.exe`. Impostazioni e catalogo stanno in
   `%APPDATA%\CameraOscura` in tutte e due le versioni.
 
@@ -211,8 +225,11 @@ Ogni versione ha un file `SHA256SUMS.txt` e una firma (`.minisig`) per ogni file
 **SHA256** (in PowerShell, nella cartella del file scaricato):
 
 ```powershell
-Get-FileHash .\CameraOscura-0.1.0-Setup.exe -Algorithm SHA256
+Get-FileHash .\CameraOscura-<versione>-Setup.exe -Algorithm SHA256
 ```
+
+Al posto di `<versione>` scrivi la versione che hai scaricato, per esempio `0.2.0-beta.1`, qui
+e nei comandi qui sotto.
 
 Il valore deve essere uguale a quello scritto per quel file in `SHA256SUMS.txt`.
 
@@ -221,16 +238,19 @@ Il valore deve essere uguale a quello scritto per quel file in `SHA256SUMS.txt`.
 scaricati e scrivi:
 
 ```powershell
-minisign -Vm CameraOscura-0.1.0-Setup.exe -P RWTYh1AmQ9J8vHdgALS9dg7pZIBN324vsOHKLu618js8rL3pCThSRRI9
-minisign -Vm CameraOscura-0.1.0-Portable.zip -P RWTYh1AmQ9J8vHdgALS9dg7pZIBN324vsOHKLu618js8rL3pCThSRRI9
-minisign -Vm SHA256SUMS.txt -P RWTYh1AmQ9J8vHdgALS9dg7pZIBN324vsOHKLu618js8rL3pCThSRRI9
+minisign -Vm CameraOscura-<versione>-Setup.exe -P RWRbvhXBF/doNAGX5MF+CXSRJURBX7p05R5QqTlRjKfSWBsrbSaVofTk
+minisign -Vm CameraOscura-<versione>-Portable.zip -P RWRbvhXBF/doNAGX5MF+CXSRJURBX7p05R5QqTlRjKfSWBsrbSaVofTk
+minisign -Vm SHA256SUMS.txt -P RWRbvhXBF/doNAGX5MF+CXSRJURBX7p05R5QqTlRjKfSWBsrbSaVofTk
 ```
 
 La chiave pubblica del progetto è:
 
 ```
-RWTYh1AmQ9J8vHdgALS9dg7pZIBN324vsOHKLu618js8rL3pCThSRRI9
+RWRbvhXBF/doNAGX5MF+CXSRJURBX7p05R5QqTlRjKfSWBsrbSaVofTk
 ```
+
+Dalla 0.2.0-beta.1 i file sono firmati con questa chiave. I file della 0.1.0 sono firmati con la
+chiave precedente, `RWTYh1AmQ9J8vHdgALS9dg7pZIBN324vsOHKLu618js8rL3pCThSRRI9`: per controllarli usa quella.
 
 "Signature and comment signature verified" vuol dire che il file è originale.
 
@@ -248,6 +268,9 @@ python -m venv .venv
 
 Test: `.venv\Scripts\python.exe -m pytest -m "not slow"`. I test che usano scansioni vere si
 saltano se le scansioni non ci sono. Come si crea l'installer: `packaging/README.md`.
+
+Facoltativo: il nuovo motore di calcolo Rust (Impostazioni › Avanzate, spento di partenza) richiede Rust e maturin:
+`.venv\Scripts\python.exe scripts\build_rust.py`. Senza, si usa Python.
 
 ## Alternative
 

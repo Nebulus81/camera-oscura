@@ -16,7 +16,7 @@ from __future__ import annotations
 import math
 
 from PySide6.QtCore import QEvent, QRectF, QSettings, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QPainter, QPen
+from PySide6.QtGui import QColor, QFont, QMouseEvent, QPainter, QPen
 from PySide6.QtWidgets import (
     QApplication, QFrame, QHBoxLayout, QLabel, QScrollArea, QSplitter, QSplitterHandle, QToolButton, QVBoxLayout, QWidget,
 )
@@ -172,11 +172,15 @@ class SidePanel(QWidget):
         bar = self.scroll.verticalScrollBar().sizeHint().width()
         return content.minimumSizeHint().width() + bar + 2 * self.scroll.frameWidth()
 
+    def open_minimum(self) -> int:
+        """La larghezza minima da aperto (anche se ora è chiuso)."""
+        return max(self.minimum, self.content_minimum())
+
     def constrain(self) -> None:
         """Limiti di larghezza: aperto tra minimo e massimo, chiuso la sola striscia. Il minimo
         non scende mai sotto quello del contenuto."""
         if self.is_open:
-            low = max(self.minimum, self.content_minimum())
+            low = self.open_minimum()
             self.setMinimumWidth(low)
             self.setMaximumWidth(max(self.maximum, low))
         else:
@@ -192,8 +196,7 @@ class SidePanel(QWidget):
         comparsa del pannello (widgets/segments.py) e il contenuto cresceva da 290 a 305 px senza
         che il pannello lo sapesse: al minimo erano tagliati "B", "WHITES", le luci, "Vivido"."""
         if event.type() == QEvent.LayoutRequest and self.is_open and not self.animating:
-            low = max(self.minimum, self.content_minimum())
-            if low != self.minimumWidth():
+            if self.open_minimum() != self.minimumWidth():
                 self.constrain()
         return False
 
@@ -221,6 +224,17 @@ class _Grip(QSplitterHandle):
     def mousePressEvent(self, event) -> None:
         self.pressed = event.button() == Qt.LeftButton
         super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event) -> None:
+        # Rilascio perso (Alt+Tab a metà trascinamento: il tasto si alza su un'altra finestra):
+        # QSplitterHandle resta "premuto" e, con il mouse tracking del colore al passaggio, il bordo
+        # seguiva il puntatore a tasto su. Il primo movimento senza tasto chiude il trascinamento.
+        if self.pressed and not event.buttons() & Qt.LeftButton:
+            release = QMouseEvent(QEvent.MouseButtonRelease, event.position(), event.globalPosition(),
+                                  Qt.LeftButton, Qt.NoButton, event.modifiers())
+            self.mouseReleaseEvent(release)
+            return
+        super().mouseMoveEvent(event)
 
     def mouseReleaseEvent(self, event) -> None:
         self.pressed = False
@@ -273,9 +287,32 @@ class SideSplitter(QSplitter):
         for handle in (1, 2):
             self.handle(handle).setMouseTracking(True)
         self.splitterMoved.connect(self._moved)
-        left.toggled.connect(lambda _on: self._layout(animated=True))
-        right.toggled.connect(lambda _on: self._layout(animated=True))
+        self.room: int | None = None  # larghezza dello schermo (fit); None = nessun limite
+        left.toggled.connect(lambda on: self._toggled(left, on))
+        right.toggled.connect(lambda on: self._toggled(right, on))
         self._layout()
+
+    def need(self, left_open: bool, right_open: bool) -> int:
+        """La larghezza minima della pagina con i pannelli aperti o chiusi così."""
+        def side(panel: SidePanel, is_open: bool) -> int:
+            return panel.open_minimum() if is_open else RAIL_WIDTH
+        return (side(self.left, left_open) + self.center.minimumSizeHint().width() + side(self.right, right_open)
+                + 2 * self.handleWidth())
+
+    def fit(self, room: int | None, opened: SidePanel | None = None) -> None:
+        """Schermo stretto: se i due pannelli aperti non ci stanno in `room`, uno solo alla
+        volta. Resta quello appena aperto, altrimenti il destro (il fotogramma nella Libreria, le
+        regolazioni nello Sviluppo); l'altro si chiude senza salvarlo (su uno schermo largo si
+        riapre). Si riapre con la sua striscia."""
+        self.room = room
+        if room is None or not (self.left.is_open and self.right.is_open) or self.need(True, True) <= room:
+            return
+        (self.left if (opened or self.right) is self.right else self.right).set_open(False, save=False)
+
+    def _toggled(self, panel: SidePanel, is_open: bool) -> None:
+        if is_open:
+            self.fit(self.room, opened=panel)
+        self._layout(animated=True)
 
     def createHandle(self) -> QSplitterHandle:
         return _Grip(self.orientation(), self)

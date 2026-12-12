@@ -157,7 +157,7 @@ def test_frame_with_active_warnings(window, tmp_path):
     develop = window.develop
     develop.open_frame(roll_id, "A")
     assert develop.chip.objectName() == "chipWarn" and "2 warnings" in develop.chip.text()
-    assert "looks cut" in develop.chip.toolTip() and "underexposed" in develop.chip.toolTip()
+    assert "more than usual" in develop.chip.toolTip() and "too dark" in develop.chip.toolTip()
     assert develop.filmstrip.item(0).data(0x0100 + 2)  # ROLE_WARN
     develop.move(1)
     assert develop.chip.objectName() == "chipOk" and "Frame found" in develop.chip.text()
@@ -464,10 +464,10 @@ def test_warning_chip_hover_and_click(app, window, tmp_path, errors):
     window.open_in_develop(roll_id, "A")
     chip = window.develop.chip
     app.sendEvent(chip, QEvent(QEvent.Enter))
-    assert "looks cut" in QToolTip.text()
+    assert "more than usual" in QToolTip.text()
     QTest.mouseClick(chip, Qt.LeftButton)
     popup = window.develop.warnings_popup
-    assert popup.isVisible() and "looks cut" in popup.text() and "not clearly visible" in popup.text()
+    assert popup.isVisible() and "more than usual" in popup.text() and "not clearly visible" in popup.text()
     # Il riquadro non deve essere una finestra Qt.Popup, che catturerebbe mouse
     # e tastiera (app bloccata). Ora nessuna cattura: il resto dell'app risponde, un clic fuori
     # o Esc lo chiudono, il clic sul riquadro no.
@@ -529,7 +529,10 @@ def test_unflag_button_and_strip_menu(app, window, tmp_path, errors):
     QTest.mouseClick(strip.viewport(), Qt.LeftButton, Qt.ControlModifier, strip.visualItemRect(strip.item(1)).center())
     assert window.develop.selected_names() == ["A", "B"]
     menu = window.develop.frame_menu()
-    assert [a.text() for a in menu.actions() if a.text()] == [a.text() for a in lib.frame_menu().actions() if a.text()]
+    # stesso menu della Libreria; la voce "Remove" conta i fotogrammi selezionati qui
+    texts = [a.text() for a in menu.actions() if a.text()]
+    assert texts[:-1] == [a.text() for a in lib.frame_menu().actions() if a.text()][:-1]
+    assert texts[-1] == "Remove 2 Frames from Catalog…"
     menu.actions()[1].trigger()  # Reject su tutti e due
     assert [f.pick for f in window.catalog.frames(roll_id)] == [REJECT, REJECT]
     assert [strip.item(r).data(ROLE_PICK) for r in range(2)] == [REJECT, REJECT]
@@ -578,11 +581,12 @@ def test_library_context_menus_and_rename(app, window, tmp_path, monkeypatch, er
     lib.sheet.item(0).setSelected(True)
     lib.sheet.item(1).setSelected(True)
     menu = lib.frame_menu()
-    assert [a.text() for a in menu.actions() if a.text()] == ["Pick", "Reject", "Unflag", "Open in Develop"]
+    assert [a.text() for a in menu.actions() if a.text()] == ["Pick", "Reject", "Unflag", "Open in Develop",
+                                                                  "Remove 2 Frames from Catalog…"]
     menu.actions()[0].trigger()  # Pick su tutta la selezione
     assert [f.pick for f in window.catalog.frames(first)] == [PICK, PICK]
     menu = lib.roll_menu()
-    assert [a.text() for a in menu.actions()] == ["Rename…", "Remove Roll from Catalog…"]
+    assert [a.text() for a in menu.actions()] == ["Rename…", "Re-measure the roll", "Remove Roll from Catalog…"]
 
     files = sorted(p.name for p in (tmp_path / "finte").iterdir())
     assert lib.rename_current_roll("Lecce 2026")

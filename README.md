@@ -1,26 +1,37 @@
 # Camera Oscura
 
-**Turn film negative scans made with a digital camera into files ready for Lightroom.**
+**From camera-scanned film negatives to finished photos: a JPEG to share, or a DNG for
+Lightroom.**
 
-*Put in your negative scans: out comes a file ready to edit, as if you had shot it in RAW
-with your mirrorless.*
+*Put in your negative scans: out comes a file ready to use — a JPEG to share, or a DNG you
+edit like a RAW from your mirrorless.*
 
 [Leggi in italiano](README.it.md)
 
 ![Develop: one frame with the roll data, conversion and adjustment panels and the filmstrip](docs/screenshots/develop-dark.png)
 
-Camera Oscura is a free desktop app for Windows for people who scan their film with their
-own digital camera. It reads the RAW files of your scans, corrects the light of your setup,
-removes the orange mask and inverts the negative, then writes a **linear DNG** that behaves
-like a RAW file in Lightroom: temperature, tint, exposure, highlights and the other sliders
-still work there.
+Camera Oscura is a free desktop app for Windows, working entirely offline, for people who
+scan film negatives with their own digital camera. Import a roll and the conversion is done
+for you: it evens out the light of your setup (if you add a shot of the empty light panel),
+removes the orange mask and inverts every frame with levels shared by the whole roll, so
+colours stay consistent. Then use it the way you like: export straight away without touching
+a slider; adjust the basics and export a JPEG, with a film strip border if you want one; or
+export a linear DNG that opens in Lightroom like a RAW file, with every adjustment still
+editable. Everything stays on your computer: no account, no cloud, no internet connection.
 
-It is a conversion tool, not an editor: it gives you a clean, consistent starting point for
-the whole roll, and creative editing is done afterwards in Lightroom (or any program that
-reads DNG). If you only want JPEG files, the basic adjustments are there too.
+It works on the whole photo (tone, colour, geometry, grain): there are no masks, brushes or
+local retouching. For those, export the DNG and carry on in Lightroom or another editor.
 
-Everything stays on your computer: no account, no cloud, no internet connection. The
-interface is in English and Italian, with a dark and a light theme.
+The interface is in English and Italian, with a dark and a light theme.
+
+## Three ways to use it
+
+1. **Convert and export.** Import, check the contact sheet, export: the conversion alone
+   already gives you a finished file.
+2. **Straight to JPEG.** Adjust the Basic sliders and grain, then export a JPEG (sRGB or
+   Adobe RGB), with a film strip border if you like.
+3. **DNG for Lightroom.** Export a linear DNG: every adjustment is a Lightroom setting, so you
+   edit it like a RAW from your mirrorless.
 
 ## How it works
 
@@ -31,8 +42,8 @@ interface is in English and Italian, with a dark and a light theme.
    field and film base shots if you have them.
 3. Camera Oscura **measures the roll**: it finds each frame on the scan, the colour of the
    film base and common levels for the whole roll, and shows the roll as a contact sheet.
-4. **Check each frame in Develop**: the conversion is already done; adjust crop, rotation or
-   the basic sliders only where you want.
+4. **Check each frame in Develop**: the conversion is already done; adjust geometry, rotation
+   or the basic sliders only where you want.
 5. **Export** linear DNG files and import them in Lightroom, or export TIFF or JPEG.
 
 ## Main features
@@ -43,7 +54,8 @@ interface is in English and Italian, with a dark and a light theme.
 
 Each roll is shown as strips of six frames, like a contact sheet. Mark the frames you want
 to keep (P) or reject (X), filter them, and see at a glance which frames have a warning
-(for example a frame that was not found on the scan).
+(for example a frame that was not found on the scan). You can remove frames imported by
+mistake and re-measure the roll at any time.
 
 ### From negative to positive
 
@@ -64,8 +76,8 @@ The conversion works on the linear RAW data, before any curve:
   were, like in a RAW file.
 - **Film profiles**: Generic C-41 and Kodak Gold 200 (both still estimates, not yet
   calibrated on a colour chart). Use the profile of the film you actually shot.
-- **Rendering profile** *Neutro*, embedded in the DNG; *Standard* and *Vivido* are planned
-  for version 0.2.
+- **Rendering profile** *Neutro*, embedded in the DNG; *Standard* and *Vivido* will come in
+  a later version.
 
 The histogram shows how much of the frame is above white but still **recoverable** in the
 DNG, and how much is **lost**.
@@ -158,23 +170,25 @@ fields are not written.
 - **Linear DNG** (the main format): all development settings stay editable in Lightroom.
 - **16-bit TIFF** (ProPhoto RGB) and **JPEG** (sRGB or Adobe RGB, four quality levels), also
   as an extra JPEG next to the DNG, with an optional long side (2160 or 1080 px).
-- An optional **film strip border** for JPEG files.
+- An optional **film strip border** for JPEG files: a 35 mm strip for 3:2 and panoramic
+  photos, a medium format border for the other shapes.
 - File names from a pattern, and never overwritten without asking.
 
 ## Download and install
 
 Requirements: a 64-bit PC with **Windows 10 or 11**. No Python or other program is needed.
 
-Known limit of version 0.1: the window needs at least about 1223 px of width (1269 in
-Italian) with the Library side panels open. On narrower screens (for example 1366 px at 125%
-scale) close a side panel. This will be improved in version 0.2.
+With both side panels of the Library open the window needs at least about 1246 px of width
+(1320 in Italian). On narrower screens the Library keeps one side panel open at a time
+(opening one closes the other), while Develop keeps both; screens down to 1366 × 768 at 125%
+scale are supported, and the Import, Export and Settings windows scroll.
 
 From the [Releases](https://github.com/Nebulus81/camera-oscura/releases) page download one of:
 
-- `CameraOscura-0.1.0-Setup.exe` — the installer: it needs administrator rights and installs
+- `CameraOscura-<version>-Setup.exe` — the installer: it needs administrator rights and installs
   the program for all users in `C:\Program Files\Camera Oscura` (Start menu shortcut,
   uninstaller).
-- `CameraOscura-0.1.0-Portable.zip` — the portable version: unzip it anywhere (also on a USB
+- `CameraOscura-<version>-Portable.zip` — the portable version: unzip it anywhere (also on a USB
   drive) and start `Camera Oscura.exe`. Settings and catalog are kept in
   `%APPDATA%\CameraOscura` in both versions.
 
@@ -204,8 +218,11 @@ Each release has a `SHA256SUMS.txt` file and a signature (`.minisig`) for every 
 **SHA256** (in PowerShell, in the folder of the downloaded file):
 
 ```powershell
-Get-FileHash .\CameraOscura-0.1.0-Setup.exe -Algorithm SHA256
+Get-FileHash .\CameraOscura-<version>-Setup.exe -Algorithm SHA256
 ```
+
+Replace `<version>` with the version you downloaded, for example `0.2.0-beta.1`, here and in
+the commands below.
 
 The value must be the same as the one written for that file in `SHA256SUMS.txt`.
 
@@ -214,16 +231,19 @@ The value must be the same as the one written for that file in `SHA256SUMS.txt`.
 downloaded ones and run:
 
 ```powershell
-minisign -Vm CameraOscura-0.1.0-Setup.exe -P RWTYh1AmQ9J8vHdgALS9dg7pZIBN324vsOHKLu618js8rL3pCThSRRI9
-minisign -Vm CameraOscura-0.1.0-Portable.zip -P RWTYh1AmQ9J8vHdgALS9dg7pZIBN324vsOHKLu618js8rL3pCThSRRI9
-minisign -Vm SHA256SUMS.txt -P RWTYh1AmQ9J8vHdgALS9dg7pZIBN324vsOHKLu618js8rL3pCThSRRI9
+minisign -Vm CameraOscura-<version>-Setup.exe -P RWRbvhXBF/doNAGX5MF+CXSRJURBX7p05R5QqTlRjKfSWBsrbSaVofTk
+minisign -Vm CameraOscura-<version>-Portable.zip -P RWRbvhXBF/doNAGX5MF+CXSRJURBX7p05R5QqTlRjKfSWBsrbSaVofTk
+minisign -Vm SHA256SUMS.txt -P RWRbvhXBF/doNAGX5MF+CXSRJURBX7p05R5QqTlRjKfSWBsrbSaVofTk
 ```
 
 The project's public key is:
 
 ```
-RWTYh1AmQ9J8vHdgALS9dg7pZIBN324vsOHKLu618js8rL3pCThSRRI9
+RWRbvhXBF/doNAGX5MF+CXSRJURBX7p05R5QqTlRjKfSWBsrbSaVofTk
 ```
+
+Files from 0.2.0-beta.1 on are signed with this key. The files of 0.1.0 were signed with the
+previous key, `RWTYh1AmQ9J8vHdgALS9dg7pZIBN324vsOHKLu618js8rL3pCThSRRI9`: use that one to check them.
 
 "Signature and comment signature verified" means the file is genuine.
 
@@ -241,6 +261,9 @@ python -m venv .venv
 
 Tests: `.venv\Scripts\python.exe -m pytest -m "not slow"`. Tests that need real scans are
 skipped when the scans are not there. How to build the installer: `packaging/README.md`.
+
+Optional: the new Rust calculation engine (Settings › Advanced, off by default) needs Rust and maturin:
+`.venv\Scripts\python.exe scripts\build_rust.py`. Without it, Python is used.
 
 ## Alternatives
 

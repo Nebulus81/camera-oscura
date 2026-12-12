@@ -7,7 +7,7 @@ voluti. Piattaforma offscreen, nessun file vero (scansioni finte)."""
 from __future__ import annotations
 
 import pytest
-from PySide6.QtCore import QPoint, QPointF, Qt
+from PySide6.QtCore import QAbstractAnimation, QPoint, QPointF, Qt
 from PySide6.QtGui import QColor, QImage, QKeySequence, QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
@@ -366,18 +366,31 @@ def test_plate_slides_to_the_tab_and_back_without_hover(app, window, tmp_path, e
     monkeypatch.setattr(motion, "busy", None)
     start_y = develop.plate.y()
     button = develop.compare_buttons["before_after"]
+
+    def halfway():
+        # A metà movimento per costruzione, non dopo un'attesa fissa: con il PC carico il
+        # primo passo dell'animazione arrivava tardi (pannellino ancora fermo) o un solo giro
+        # di eventi lungo la finiva tutta (pannellino già nascosto): il test era intermittente.
+        animation = preview._bar_animation
+        assert animation is not None and animation.state() == QAbstractAnimation.Running
+        animation.pause()
+        animation.setCurrentTime(motion.PLATE_MS // 2)
+        return animation
+
     QTest.mouseClick(develop.plate_close, Qt.LeftButton)
-    _wait(app, lambda: False, motion.PANEL_MS / 2000)
+    animation = halfway()
     assert develop.plate.isVisible() and develop.plate.y() > start_y  # sta scendendo
     assert develop.plate.testAttribute(Qt.WA_TransparentForMouseEvents) and develop.plate.compare_row.frozen
     point = QPointF(4, 4)
     app.sendEvent(button, QEnterEvent(point, point, QPointF(button.mapToGlobal(point.toPoint()))))
     assert button.text() == button.short  # nessun allargamento a metà movimento
+    animation.resume()
     assert _wait(app, lambda: not develop.plate.isVisible(), 2)
     assert preview.reopen_tab.isVisible() and not develop.plate.compare_row.frozen
     QTest.mouseClick(preview.reopen_tab, Qt.LeftButton)
-    _wait(app, lambda: False, motion.PANEL_MS / 2000)
+    animation = halfway()
     assert develop.plate.isVisible() and develop.plate.y() > start_y and not preview.reopen_tab.isVisible()
+    animation.resume()
     assert _wait(app, lambda: develop.plate.y() == start_y and not develop.plate.compare_row.frozen, 2)
     assert not develop.plate.testAttribute(Qt.WA_TransparentForMouseEvents)
     app.sendEvent(button, QEvent(QEvent.Leave))

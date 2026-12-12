@@ -421,7 +421,8 @@ def measure_roll(spec: RollSpec, progress: Callable[[str], None] | None = print)
 # quali campi piatti si usano (la loro forma si rilegge dal file, circa 1 s a sessione).
 # Versione: se manca o è diversa le misure NON si usano ("Rimisura il rullino"). Va alzata
 # ogni volta che cambia il formato o il modo di misurare.
-MEASURES_VERSION = 1
+# 2: regola di sicurezza del ritaglio automatico.
+MEASURES_VERSION = 2
 ERR_MEASURES_OUTDATED = "measures_outdated"
 
 
@@ -442,13 +443,15 @@ def measures_to_dict(measured: MeasuredRoll) -> dict:
 
 def measured_from_dict(spec: RollSpec, data: dict | None) -> MeasuredRoll:
     """Ricostruisce le misure salvate per questo rullino. Errore `measures_outdated` se
-    mancano, hanno un'altra versione, sono rovinate o non sono di questi fotogrammi (es. il
-    rullino è stato misurato con una versione vecchia). Rilegge la forma dei campi piatti usati."""
+    mancano, hanno un'altra versione, sono rovinate o manca un fotogramma del rullino (es. il
+    rullino è stato misurato con una versione vecchia). Misure con fotogrammi IN PIÙ vanno bene:
+    sono fotogrammi tolti dalla Libreria, che restano nei livelli comuni finché l'utente non
+    rimisura il rullino. Rilegge la forma dei campi piatti usati."""
     if not isinstance(data, dict) or data.get("measures_version") != MEASURES_VERSION:
         version = data.get("measures_version") if isinstance(data, dict) else None
         raise RollSpecError(ERR_MEASURES_OUTDATED, f"versione {version}, attesa {MEASURES_VERSION}")
     try:
-        if set(data["frames"]) != {f.name for f in spec.frames}:
+        if not {f.name for f in spec.frames} <= set(data["frames"]):
             raise RollSpecError(ERR_MEASURES_OUTDATED, "fotogrammi diversi")
         frames = {}
         for frame in spec.frames:

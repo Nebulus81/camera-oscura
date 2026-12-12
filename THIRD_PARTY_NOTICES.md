@@ -6,7 +6,7 @@ listed below, each under its own license. Their full license texts are in the
 `licenses` folder inside the program folder (`_internal\licenses`); in this
 repository they come from `packaging/licenses` and from the packages themselves.
 
-Nothing in this list is modified by Camera Oscura. Versions are those of release 0.1.0.
+Nothing in this list is modified by Camera Oscura. Versions are those of release 0.2.0-beta.1.
 
 | Component | Version | License | Source |
 |---|---|---|---|
@@ -19,6 +19,11 @@ Nothing in this list is modified by Camera Oscura. Versions are those of release
 | Pillow (with libjpeg-turbo, zlib, libpng, libtiff, Little CMS, FreeType and the other libraries it bundles) | 13.0 | MIT-CMU (HPND); bundled libraries as listed in Pillow's license file | https://python-pillow.org |
 | OpenCV, headless build (with the libraries it bundles; its FFmpeg video module is left out of Camera Oscura) | 5.0 | Apache-2.0; bundled libraries as listed in OpenCV's `LICENSE-3RD-PARTY.txt` | https://opencv.org |
 | Fraunces, IBM Plex Sans, IBM Plex Mono, Archivo, Chakra Petch, Michroma, Oxanium, Saira (fonts) | — | SIL Open Font License 1.1 (texts next to the fonts, `resources/fonts/OFL-*.txt`) | Google Fonts / the type foundries |
+| PyO3 (the bridge between Python and the Rust engine) | 0.30 | MIT OR Apache-2.0 | https://github.com/PyO3/pyo3 |
+| rust-numpy (the `numpy` crate: NumPy arrays in the Rust engine) | 0.30 | BSD-2-Clause | https://github.com/PyO3/rust-numpy |
+| rayon (parallel work in the Rust engine) | 1.12 | MIT OR Apache-2.0 | https://github.com/rayon-rs/rayon |
+| num_cpus (number of processor cores) | 1.17 | MIT OR Apache-2.0 | https://github.com/seanmonstar/num_cpus |
+| The other Rust crates these depend on (ndarray, crossbeam, libc and others; full list with versions in `licenses\rust\rust-crates.txt` of the installed program) | — | MIT OR Apache-2.0 (unicode-ident also Unicode-3.0) | https://crates.io |
 | PyInstaller bootloader (starts the program) | 6.22 | GPL-2.0-or-later with the PyInstaller bootloader exception | https://pyinstaller.org |
 | Inno Setup (the installer program) | 6 | Inno Setup License | https://jrsoftware.org/isinfo.php |
 

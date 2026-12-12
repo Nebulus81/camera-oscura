@@ -314,3 +314,139 @@ def test_develop_panels_in_italian(italian, tmp_path):
     assert not {"Temperature", "Exposure", "Highlights", "Amount", "Inset"} & labels
     boxes = {w.text() for w in panel.findChildren(QCheckBox)}
     assert {"Campo piatto", "Livelli del rullino", "Ritaglio automatico", "Raddrizza"} <= boxes
+
+
+def _engine_warning_codes() -> set[str]:
+    """Tutti i codici d'avviso che il motore può mettere su un fotogramma o un rullino."""
+    from camera_oscura.core import film_base, film_base_auto, flat_field, roll_analysis
+    from camera_oscura.core.geometry import detection
+
+    codes = {getattr(m, n) for m in (detection, film_base, film_base_auto, flat_field, roll_analysis)
+             for n in dir(m) if n.startswith("WARN_")}
+    codes |= {"roll_excluded:" + getattr(roll_analysis, n) for n in dir(roll_analysis) if n.startswith("EXCLUDED_")}
+    return codes | {"no_session_base", "scan_missing", "scan_unreadable"}
+
+
+def _texts(app, codes, italian: bool) -> dict[str, str]:
+    from camera_oscura.ui.library.page import warning_text
+
+    if not italian:
+        return {c: warning_text(c) for c in codes}
+    assert install_translation(app, ITALIAN)
+    try:
+        return {c: warning_text(c) for c in codes}
+    finally:
+        for translator in getattr(app, "translators", []):
+            app.removeTranslator(translator)
+        app.translators = []
+        app.language = ENGLISH
+
+
+@pytest.mark.parametrize("italian", [False, True], ids=["en", "it"])
+def test_every_engine_warning_has_its_own_short_text(app, italian):
+    """Ogni avviso del motore ha un suo testo breve, in parole semplici, nelle due lingue.
+    Errore voluto di prima: "not_uniform" (pellicola vuota non uniforme) non aveva testo e si
+    vedeva il codice grezzo."""
+    from camera_oscura.ui.library.page import INTERNAL_CODE
+
+    codes = _engine_warning_codes()
+    assert "not_uniform" in codes and "frame_second_attempt" in codes and len(codes) >= 25
+    texts = _texts(app, codes, italian)
+    generic = _texts(app, ["codice_sconosciuto"], italian)["codice_sconosciuto"]
+    for code, text in texts.items():
+        assert text != generic and not INTERNAL_CODE.fullmatch(text), code
+        assert len(text) <= 160, (code, len(text))
+        for word in ("white point", "punto di bianco", "shared settings", "regolazioni comuni", "usually", "di solito"):
+            assert word not in text.lower(), (code, word)
+    # gli stessi nomi delle etichette dell'interfaccia (pannello Conversione, Geometria, Importa)
+    labels = (("Roll levels", "Film base", "Manual angle", "Auto crop") if not italian else
+              ("Livelli del rullino", "base della pellicola", "Angolo manuale", "Ritaglio automatico"))
+    uses = {"roll_white_single_frame": 0, "roll_no_frames": 0, "roll_bad_axis": 0, "roll_excluded:scan_underexposed": 0,
+            "auto_uncertain": 1, "not_uniform": 1, "too_small": 1, "frame_crop_rejected": 2, "frame_second_attempt": 3}
+    for code, label in uses.items():
+        assert labels[label].lower() in texts[code].lower(), (code, labels[label])
+    if italian:
+        english = _texts(app, codes, False)
+        assert all(texts[c] != english[c] for c in codes)  # tutti tradotti
+
+
+def test_frame_cut_and_uncertain_base_texts(app):
+    """L'avviso "tagliato" riguarda il ritaglio (non un lato solo) e la base
+    incerta non promette nulla sul risultato."""
+    codes = ["frame_cut", "auto_uncertain"]
+    english, italian_text = _texts(app, codes, False), _texts(app, codes, True)
+    assert english["frame_cut"] == "The crop seems to remove more than usual: check it."
+    assert italian_text["frame_cut"] == "Il ritaglio sembra togliere più del solito: controllalo."
+    assert english["auto_uncertain"] == "The film base colour on this frame is estimated and may not be precise."
+    assert italian_text["auto_uncertain"] == ("Il colore della base della pellicola su questo fotogramma è stimato "
+                                              "e potrebbe non essere preciso.")
+
+
+@pytest.mark.parametrize("italian", [False, True], ids=["en", "it"])
+@pytest.mark.parametrize("code", ["codice_nuovo", "roll_excluded:motivo_nuovo", "measures_outdated", "scan_9"])
+def test_unknown_code_never_shown(app, code, italian):
+    """Un codice interno senza testo non si mostra mai: testo generico. Un messaggio libero
+    (eccezione con il suo testo) resta com'è, perché è il dettaglio dell'errore."""
+    from camera_oscura.ui.library.page import INTERNAL_CODE, warning_text
+
+    text = _texts(app, [code], italian)[code]
+    assert code not in text and not INTERNAL_CODE.fullmatch(text)
+    assert text == ("Si è verificato un problema imprevisto." if italian else "An unexpected problem occurred.")
+    assert warning_text("TypeError: boom") == "TypeError: boom"
+
+
+def test_crop_safety_warnings(app):
+    """I due avvisi del ritaglio scartato e del secondo tentativo, nelle due lingue."""
+    codes = ["frame_crop_rejected", "frame_second_attempt"]
+    english, italian_text = _texts(app, codes, False), _texts(app, codes, True)
+    assert english["frame_second_attempt"] == "Auto crop uncertain: check that it is right."
+    assert italian_text["frame_second_attempt"] == "Ritaglio automatico incerto: controlla che sia giusto."
+    assert english["frame_crop_rejected"].startswith("Auto crop not applied:")
+    assert "whole scan" in english["frame_crop_rejected"] and "Manual angle" in english["frame_crop_rejected"]
+    assert italian_text["frame_crop_rejected"].startswith("Ritaglio automatico non applicato:")
+    assert "scansione intera" in italian_text["frame_crop_rejected"]
+    assert "Angolo manuale" in italian_text["frame_crop_rejected"]
+
+
+def test_flip_hint_in_both_languages(app, tmp_path):
+    """Lo specchiato non si rileva da solo: suggerimento FISSO (non un tooltip) sotto
+    Rifletti nel pannello Geometria, in inglese e in italiano."""
+    from camera_oscura.ui.develop.panels import DevelopPanel
+
+    panel = DevelopPanel(prefs(tmp_path))
+    assert panel.flip_hint.text() == "Edge text reads backwards? Use Flip."
+    assert panel.flip_hint.parent() is panel.flip.parent()  # nello stesso pannello di Rifletti
+    assert install_translation(app, ITALIAN)
+    try:
+        italian_panel = DevelopPanel(prefs(tmp_path))
+        assert italian_panel.flip_hint.text() == "Le scritte del bordo si leggono al contrario? Usa Rifletti."
+    finally:
+        for translator in getattr(app, "translators", []):
+            app.removeTranslator(translator)
+        app.translators = []
+        app.language = ENGLISH
+
+
+def test_checker_finds_text_without_italian_translation():
+    """Errore voluto: un testo nuovo ancora senza traduzione (vuota nel file) resta in inglese
+    nell'app e va segnalato, anche se non contiene parole dell'elenco di quelle inglesi."""
+    import i18n_check
+    table = {"Check for updates": "", "Version {0}": "Versione {0}"}
+    english, suspect = i18n_check.check([("s", "w", "Check for updates"), ("s", "w", "Versione 2")], table)
+    assert [t for _, _, t in english] == ["Check for updates"] and not suspect
+
+
+def test_about_page_in_italian(italian, tmp_path):
+    """Impostazioni › Informazioni in italiano: nessuna scritta rimasta in inglese (compresi il
+    pulsante degli aggiornamenti e i suggerimenti dei link)."""
+    import i18n_check
+    from camera_oscura.ui.dialogs.settings import SettingsDialog
+    from camera_oscura.ui.main_window import MainWindow
+    window = MainWindow(prefs(tmp_path))
+    dialog = SettingsDialog(window)
+    found = [("about", where, text) for where, text in i18n_check.texts_of(dialog)]
+    english, _ = i18n_check.check(found, i18n_check.translation_table())
+    assert not english, english
+    assert dialog.link_buttons["Updates"].text() == "Controlla gli aggiornamenti"
+    dialog.deleteLater()
+    window.close()

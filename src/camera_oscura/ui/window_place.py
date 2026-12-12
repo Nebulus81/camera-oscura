@@ -80,3 +80,19 @@ def restore_normal(widget, rect: wintypes.RECT | None) -> None:
         _set_normal(int(widget.winId()), rect)
     except (OSError, AttributeError, ValueError):
         pass
+
+
+TITLE_ROOM = 40  # barra del titolo e bordi di Windows attorno a una finestra di dialogo (px logici)
+
+
+def fit_dialog(dialog) -> None:
+    """Una finestra di dialogo mai più grande dello schermo su cui si apre (schermi
+    stretti come 1366 × 768 al 125%): minimo e misura scendono fino allo spazio libero, il
+    contenuto scorre dove serve."""
+    from PySide6.QtCore import QMargins
+    from PySide6.QtWidgets import QApplication
+    screen = (dialog.screen() or QApplication.primaryScreen()).availableGeometry()
+    room = screen.size().shrunkBy(QMargins(8, TITLE_ROOM - 8, 8, 8))  # bordi, barra del titolo in alto
+    dialog.setMinimumSize(dialog.minimumSize().boundedTo(room))
+    dialog.resize(dialog.size().boundedTo(room))
+

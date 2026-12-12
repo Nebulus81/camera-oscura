@@ -32,6 +32,7 @@ from camera_oscura.core.export.contact_sheet import Cell, contact_sheet
 from camera_oscura.core.export.defaults import QUALITY_CHOICES, builtin_export_defaults
 from camera_oscura.core.export.files import SPACE_ADOBE_RGB, SPACE_SRGB
 from camera_oscura.core.export.frame_export import FORMAT_DNG, ExportOptions, export_frame
+from camera_oscura.core import native
 from camera_oscura.core.film_profiles import builtin_profiles
 from camera_oscura.core.geometry import GeometrySettings
 from camera_oscura.core.render import Settings
@@ -192,6 +193,9 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--color-space", choices=[SPACE_SRGB, SPACE_ADOBE_RGB], default=SPACE_SRGB)
     c.add_argument("--long-side", type=int, default=None, help="lato lungo del JPEG in pixel (es. 2160)")
     args = parser.parse_args(argv)
+    # Motore di calcolo dalla sola variabile CAMERA_OSCURA_ENGINE (niente preferenze dell'app qui):
+    # i problemi (modulo Rust mancante, valore sbagliato) si scrivono sullo schermo, si usa Python
+    native.configure(report=lambda text: print(text, file=sys.stderr))
     if args.quality is None:
         d = builtin_export_defaults()
         args.quality = d.jpeg_quality[d.jpeg_default_quality]

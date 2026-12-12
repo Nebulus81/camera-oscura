@@ -34,7 +34,8 @@ import numpy as np
 from camera_oscura.catalog.errors import ERR_MISSING_ORIGINAL, CatalogError
 from camera_oscura.core.color import PROPHOTO_TO_SRGB, apply_matrix, srgb_encode
 from camera_oscura.core.export.files import resize_long_side
-from camera_oscura.core.export.metadata import APP_PACKAGE
+from camera_oscura.core.histogram import MAX_PIXELS, Histogram, compute_histogram, histogram_of_srgb
+from camera_oscura.version import APP_PACKAGE
 from camera_oscura.core.render import DEST_PREVIEW, HighlightStats, Scan, Settings, convert, negative_view
 from camera_oscura.core.settings_io import conversion_dict
 
@@ -76,9 +77,29 @@ def display_srgb(prophoto: np.ndarray) -> np.ndarray:
     srgb = apply_matrix(np.ascontiguousarray(prophoto, dtype=np.float32), PROPHOTO_TO_SRGB)
     encoded = srgb_encode(srgb)
     del srgb
+    return _to_bytes(encoded)
+
+
+def _to_bytes(encoded: np.ndarray) -> np.ndarray:
+    """sRGB codificato 0..1 → 8 bit (sul posto: `encoded` non si usa più dopo)."""
     np.clip(encoded, 0.0, 1.0, out=encoded)  # sul posto: stesse operazioni, meno copie
     encoded *= 255
     return np.round(encoded, out=encoded).astype(np.uint8)
+
+
+def screen_and_histogram(prophoto: np.ndarray) -> tuple[np.ndarray, Histogram]:
+    """`(display_srgb(prophoto), compute_histogram(prophoto))`, identici al byte.
+
+    Quando l'istogramma usa tutti i pixel (fino a MAX_PIXELS: la bozza durante il
+    trascinamento) i suoi conti sRGB sono gli stessi dello schermo: si fanno una volta sola.
+    Sulle immagini più grandi l'istogramma prende un pixel ogni tanto e resta a parte."""
+    if prophoto.shape[0] * prophoto.shape[1] > MAX_PIXELS:
+        return display_srgb(prophoto), compute_histogram(prophoto)
+    linear = apply_matrix(np.ascontiguousarray(prophoto, dtype=np.float32), PROPHOTO_TO_SRGB)
+    encoded = srgb_encode(linear)
+    histogram = histogram_of_srgb(linear, encoded)
+    del linear
+    return _to_bytes(encoded), histogram
 
 
 def preview_key(original: str | Path, settings: Settings, app_version: str | None = None,

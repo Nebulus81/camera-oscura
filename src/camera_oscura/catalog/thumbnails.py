@@ -107,6 +107,21 @@ class ThumbnailStore:
             for extra in (self.staging_id(roll_id), f"{roll_id}.old"):
                 shutil.rmtree(self._roll(extra), ignore_errors=True)
 
+    def remove_frames(self, roll_id: int, names) -> None:
+        """Fotogrammi tolti dal rullino: via miniatura, informazioni e voce in stale.json.
+        `measures.json` e `roll.json` restano: i livelli del rullino non cambiano fino alla rimisura."""
+        names = set(names)
+        folder = self._roll(roll_id)
+        for name in names:
+            for suffix in (".jpg", ".json"):
+                try:
+                    (folder / f"{name}{suffix}").unlink(missing_ok=True)
+                except OSError:  # file bloccato un attimo: resta orfano, nessuno lo legge più
+                    pass
+        stale = self.stale(roll_id)
+        if stale & names:
+            self.set_stale(roll_id, stale - names)
+
     def _write_json(self, path: Path, data: dict) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         temporary = path.with_suffix(".tmp")  # mai un file a metà

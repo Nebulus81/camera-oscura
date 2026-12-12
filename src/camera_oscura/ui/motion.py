@@ -21,6 +21,8 @@ from PySide6.QtWidgets import (
     QAbstractButton, QApplication, QGraphicsOpacityEffect, QPushButton, QToolButton, QWidget,
 )
 
+from camera_oscura.ui.event_router import route_events
+
 # Durate in ms, per tipo di movimento
 TAB_MS = 180  # cambio di scheda: il contenuto compare
 PANEL_MS = 220  # pannello laterale che si apre o si chiude (larghezza)
@@ -200,5 +202,5 @@ def hover_fade() -> HoverFade:
     app = QApplication.instance()
     if not hasattr(app, "hover_fade"):
         app.hover_fade = HoverFade(app)
-        app.installEventFilter(app.hover_fade)
+        route_events(app.hover_fade, (QEvent.Enter, QEvent.Leave))
     return app.hover_fade

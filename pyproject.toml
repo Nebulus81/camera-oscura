@@ -7,8 +7,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "camera-oscura"
-version = "0.1.0"
-description = "Turn film negative scans made with a digital camera into files ready for Lightroom."
+version = "0.2.0b1"  # unica fonte; forma mostrata e numeri dei file in src/camera_oscura/version.py
+description = "From camera-scanned film negatives to finished photos: a JPEG to share, or a DNG for Lightroom."
 readme = "README.md"
 requires-python = ">=3.11"
 authors = [{ name = "Marco Duranti" }]
@@ -37,10 +37,12 @@ Issues = "https://github.com/Nebulus81/camera-oscura/issues"
 [project.optional-dependencies]
 dev = [
     "pytest>=8",        # test automatici
+    "pytest-xdist>=3",  # la suite in parallelo: pytest -n 8 --dist loadfile (un file per processo)
 ]
 # Solo per costruire l'eseguibile e l'installer (packaging/build.ps1)
 build = [
     "pyinstaller>=6.10",
+    "maturin>=1.16,<2",  # il motore in Rust (scripts/build_rust.py)
 ]
 
 [tool.setuptools.packages.find]

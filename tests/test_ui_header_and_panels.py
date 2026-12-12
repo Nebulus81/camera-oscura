@@ -282,8 +282,9 @@ def test_settings_seven_pages_and_shortcuts_from_help(app, settings, monkeypatch
     assert opened[-1] == "general"
     dialog = SettingsDialog(w)
     assert [dialog.nav.item(i).text() for i in range(dialog.nav.count())] == [
-        "General", "Appearance", "Develop", "Import and export", "Catalog and data", "Keyboard Shortcuts", "About"]
-    assert len(PAGES) == dialog.stack.count() == 7
+        "General", "Appearance", "Develop", "Import and export", "Catalog and data", "Keyboard Shortcuts",
+        "Advanced", "About"]  # Avanzate (motore di calcolo)
+    assert len(PAGES) == dialog.stack.count() == 8
     # nessun comando finto: ogni pulsante e casella della finestra è attivo
     from PySide6.QtWidgets import QAbstractButton
     assert all(b.isEnabled() for b in dialog.findChildren(QAbstractButton))

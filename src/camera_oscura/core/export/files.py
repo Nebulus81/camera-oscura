@@ -21,6 +21,7 @@ import numpy as np
 import tifffile
 from PIL import Image
 
+from camera_oscura.core import native
 from camera_oscura.core.color import PROPHOTO_TO_SRGB, apply_matrix, srgb_encode
 from camera_oscura.core.errors import CodedError
 from camera_oscura.core.export import icc
@@ -55,7 +56,17 @@ def resize_long_side(pixels: np.ndarray, long_side: int | None) -> np.ndarray:
         return pixels
     scale = long_side / max(height, width)
     size = (max(1, round(width * scale)), max(1, round(height * scale)))
-    return cv2.resize(np.ascontiguousarray(pixels, dtype=np.float32), size, interpolation=cv2.INTER_AREA)
+    pixels = np.ascontiguousarray(pixels, dtype=np.float32)
+    if pixels.ndim == 3 and pixels.shape[2] == 3 and pixels.size:
+        # la gemella Rust copre solo questo caso (quello dell'app): il resto resta a OpenCV
+        return native.run("area_resize", area_resize, pixels, *size)
+    return area_resize(pixels, *size)
+
+
+def area_resize(pixels: np.ndarray, width: int, height: int) -> np.ndarray:
+    """Riduzione per area (media dei pixel) di un float32 contiguo a `width` × `height`.
+    Gemella Python di `area_resize` in rust/src/resize.rs (identica al byte a 3 canali)."""
+    return cv2.resize(pixels, (width, height), interpolation=cv2.INTER_AREA)
 
 
 def write_tiff(path: str | Path, prophoto: np.ndarray, long_side: int | None = None,

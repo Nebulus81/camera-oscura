@@ -7,6 +7,11 @@ From the project folder, on Windows, with the virtual environment of the project
 powershell -ExecutionPolicy Bypass -File packaging\build.ps1
 ```
 
+The build also compiles the Rust engine in `rust\` (`scripts\build_rust.py`), so it needs the
+Rust toolchain ([rustup](https://rustup.rs/)) and, on Windows, the Visual Studio C++ build tools.
+It stops before touching anything if `release\`, `dist\` or `build\` contain signed files
+(`.minisig`): move them out of the project first.
+
 `build.ps1` makes, in `release\`:
 
 - `CameraOscura-<version>-Setup.exe` — the installer (needs [Inno Setup 6](https://jrsoftware.org/isinfo.php));

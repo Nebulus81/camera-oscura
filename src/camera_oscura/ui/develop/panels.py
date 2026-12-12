@@ -64,6 +64,20 @@ LOG_STEPS = 1000  # posizioni del cursore a scala logaritmica (temperatura)
 # Sezioni fatte di gruppi: ogni modulo ha il suo sottotitolo ("Grain" in Effects,
 # che potrà contenere altri gruppi)
 GROUP_TITLES = {PANEL_EFFECTS}
+# Riga grigia breve prima di questi moduli (come Lightroom): bilanciamento del bianco | toni | presenza
+RULE_BEFORE = {"exposure", "presence"}
+
+
+def panel_rule() -> QHBoxLayout:
+    """Separatore breve e centrato (metà del pannello), non a tutta larghezza."""
+    row = QHBoxLayout()
+    row.setContentsMargins(0, 8, 0, 8)
+    line = QFrame()
+    line.setObjectName("panelRule")
+    row.addStretch(1)
+    row.addWidget(line, 2)
+    row.addStretch(1)
+    return row
 
 # Dove va una modifica (vedi apply_edit)
 EDIT_ADJUSTMENT = "adjustment"  # cursore del registro: Settings.adjustments
@@ -626,7 +640,7 @@ class DevelopPanel(QWidget):
         rendering.addWidget(QLabel(self.tr("Rendering profile")))
         rendering.addWidget(info_button(self.tr(
             "How the tones are drawn, embedded in the DNG as a profile (changeable in Lightroom). "
-            "Neutral keeps the conversion as it is; Standard and Vivid arrive in version 0.2.")))
+            "Neutral keeps the conversion as it is; Standard and Vivid will arrive in a later version.")))
         rendering.addStretch(1)
         content.addLayout(rendering)
         segmented = QFrame()
@@ -635,7 +649,7 @@ class DevelopPanel(QWidget):
         seg.setContentsMargins(2, 2, 2, 2)
         seg.setSpacing(2)
         # Nomi propri dei profili della casa (come i temi: italiani anche in inglese); solo il
-        # Neutro esiste in v0.1, Standard e Vivido arrivano in v0.2 (spenti, con la spiegazione)
+        # per ora esiste solo il Neutro, Standard e Vivido arrivano più avanti (spenti, con la spiegazione)
         for text, later in (("Neutro", False), ("Standard", True), ("Vivido", True)):
             button = QToolButton()
             button.setObjectName("segment")
@@ -643,7 +657,7 @@ class DevelopPanel(QWidget):
             button.setCheckable(True)
             button.setEnabled(not later)
             button.setChecked(not later)
-            button.setToolTip(self.tr("Arrives in version 0.2") if later else self.tr("Neutral rendering (default)"))
+            button.setToolTip(self.tr("Arrives in a later version") if later else self.tr("Neutral rendering (default)"))
             seg.addWidget(button)
         equal_segments([seg.itemAt(i).widget() for i in range(seg.count())])
         segmented.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
@@ -700,6 +714,11 @@ class DevelopPanel(QWidget):
         tools.addWidget(self.flip)
         tools.addStretch(1)
         content.addLayout(tools)
+        # Lo specchiato non si riconosce da solo in modo affidabile: suggerimento fisso
+        self.flip_hint = QLabel(self.tr("Edge text reads backwards? Use Flip."))
+        self.flip_hint.setObjectName("hint")
+        self.flip_hint.setWordWrap(True)
+        content.addWidget(self.flip_hint)
         self.geometry_sliders = {}
         for control in GEOMETRY_SLIDERS:
             row = self.geometry_sliders[control.parameter.id] = SliderRow(control.parameter, control.scale)
@@ -717,8 +736,11 @@ class DevelopPanel(QWidget):
             section = self.slider_sections[panel] = Section(panel, QCoreApplication.translate("core", title), prefs, reset=True)
             section.resetRequested.connect(lambda p=panel: self.reset_panel(p))
             if panel == PANEL_BASIC:
+                section.content.setSpacing(10)  # più aria tra i cursori
                 section.content.addLayout(self._white_balance_row())
             for module in modules:
+                if module.id in RULE_BEFORE:
+                    section.content.addLayout(panel_rule())
                 if panel in GROUP_TITLES:
                     section.content.addWidget(section_title(QCoreApplication.translate("core", module.label)))
                 for parameter in module.parameters:

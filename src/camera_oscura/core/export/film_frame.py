@@ -18,6 +18,19 @@ dati di `resources/film_frames/film_frame.json`:
 Nessun marchio reale. Il margine nero tra fori e foto e verso le estremità vale per tutte le
 cornici (stesso dato); le cornici dell'utente non si stringono né ricevono il testo.
 Mai nei DNG (restano dati, non immagine finale); in v0.1 solo nei JPEG.
+
+Formati diversi dal 35 mm: la cornice incorporata segue le proporzioni della foto.
+- Striscia 135 con i fori per le foto vicine alle proporzioni di `strip_135.aspects` (3:2,
+  XPan): la striscia corre lungo il lato lungo della foto e si allunga o accorcia ripetendo un
+  passo intero dei fori (mai stirati, sempre interi e a passo regolare); il nero in più verso le
+  estremità è al massimo un passo.
+- Variante medio formato senza fori (stile 120) per tutte le altre: bordo nero pieno attorno
+  alla foto, più largo sui due lati lunghi, con il testo sul bordo sinistro.
+Dalla sola proporzione il 6×9 non si distingue dal 35 mm (3:2) né il mezzo formato dal 6×4,5:
+il 6×9 prende la striscia con i fori, il mezzo formato quella senza.
+Le cornici dell'utente restano come sono (la finestra Esporta avvisa se le proporzioni sono
+diverse, `user_frame_mismatch`). Foto con proporzioni oltre `max_aspect` o più piccole di
+`min_photo_side`: errore, mai una cornice deformata.
 """
 
 from __future__ import annotations
@@ -32,6 +45,7 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont, UnidentifiedImageError
 
+from camera_oscura.core.color import channel_max, channel_min
 from camera_oscura.core.errors import CodedError
 
 ERR_UNREADABLE = "frame_unreadable"     # file che non si apre come immagine (o rovinato)
@@ -42,6 +56,9 @@ ERR_NO_WINDOW = "frame_no_window"       # nessuna zona nera grande e uniforme
 ERR_NO_HOLES = "frame_no_holes"         # mancano le due file di fori regolari ai lati
 ERR_BUILTIN_MISSING = "frame_builtin_missing"  # cornice incorporata non presente (fuori da Git)
 ERR_BAD_DATA = "frame_bad_data"         # film_frame.json non valido
+ERR_BAD_ASPECT = "frame_bad_aspect"     # foto con proporzioni assurde (oltre max_aspect, es. 10:1)
+ERR_PHOTO_TOO_SMALL = "frame_photo_too_small"  # foto più piccola di min_photo_side pixel
+STRIP_135, STRIP_120 = "135", "120"
 
 FORMATS = ("PNG", "JPEG", "TIFF")
 MIN_SIDE = 200          # pixel: sotto non è una cornice utilizzabile
@@ -89,6 +106,12 @@ class FrameData:
     max_chars: int
     fonts: tuple[FrameFont, ...]
     default_font: str
+    holes_aspects: tuple[float, ...] = (1.5,)  # proporzioni (lato lungo / corto) con i fori
+    aspect_tolerance: float = 0.055
+    max_aspect: float = 4.0
+    min_photo_side: int = 16
+    medium_side: float = 0.045  # 120: bordo sui lati lunghi, frazione di √(area della foto)
+    medium_ends: float = 0.03   # 120: bordo verso le estremità, frazione di √(area della foto)
 
     def font(self, font_id: str | None) -> FrameFont:
         return next((f for f in self.fonts if f.id == font_id),
@@ -98,7 +121,7 @@ class FrameData:
 def data_from_dict(data: dict) -> FrameData:
     """Controlla i dati della cornice (già letti dal JSON)."""
     try:
-        if data["schema_version"] != 1:
+        if data["schema_version"] != 2:
             raise FilmFrameError(ERR_BAD_DATA, "schema_version")
         m, text = data["margins"], data["text"]
         values = [float(m["holes_side"]), float(m["ends"]), float(m["edge"]), float(text["height_vs_hole"])]
@@ -110,7 +133,19 @@ def data_from_dict(data: dict) -> FrameData:
         fonts = tuple(FrameFont(f["id"], f["name"], f["file"], dict(f.get("axes", {}))) for f in data["fonts"])
         if not fonts or data["default_font"] not in {f.id for f in fonts}:
             raise FilmFrameError(ERR_BAD_DATA, "default_font")
-        return FrameData(*values[:3], color, values[3], int(text["max_chars"]), fonts, data["default_font"])
+        strip, medium = data["strip_135"], data["medium_format"]
+        aspects = tuple(float(a) for a in strip["aspects"])
+        tolerance, max_aspect = float(strip["aspect_tolerance"]), float(data["max_aspect"])
+        side, ends = float(medium["side"]), float(medium["ends"])
+        min_side = data["min_photo_side"]
+        if not aspects or not all(1 <= a < max_aspect for a in aspects) or not 0 < tolerance < 0.5:
+            raise FilmFrameError(ERR_BAD_DATA, "strip_135")
+        if not (0 <= side <= 1 and 0 <= ends <= 1):
+            raise FilmFrameError(ERR_BAD_DATA, "medium_format tra 0 e 1")
+        if isinstance(min_side, bool) or not isinstance(min_side, int) or min_side < 1 or not max_aspect > 1:
+            raise FilmFrameError(ERR_BAD_DATA, "min_photo_side / max_aspect")
+        return FrameData(*values[:3], color, values[3], int(text["max_chars"]), fonts, data["default_font"],
+                         aspects, tolerance, max_aspect, min_side, side, ends)
     except (KeyError, TypeError, ValueError) as error:
         if isinstance(error, FilmFrameError):
             raise
@@ -165,7 +200,7 @@ def _largest_rectangle(mask: np.ndarray) -> tuple[int, int, int, int]:
 
 def find_window(pixels: np.ndarray) -> tuple[int, int, int, int]:
     """La zona nera dove va la foto: il rettangolo nero più grande, uniforme. FilmFrameError se manca."""
-    dark = pixels.max(axis=2) < DARK_LEVEL
+    dark = channel_max(pixels) < DARK_LEVEL  # come max(axis=2), circa 10 volte più veloce
     height, width = dark.shape
     step = max(1, max(height, width) // SEARCH_SIDE)
     small_h, small_w = height // step, width // step
@@ -192,7 +227,7 @@ def find_window(pixels: np.ndarray) -> tuple[int, int, int, int]:
         bottom += 1
     if (right - left) * (bottom - top) < MIN_WINDOW * height * width:
         raise FilmFrameError(ERR_NO_WINDOW, f"{right - left}×{bottom - top}")
-    spread = float(pixels[top:bottom:4, left:right:4].max(axis=2).std())
+    spread = float(channel_max(pixels[top:bottom:4, left:right:4]).std())
     if spread > WINDOW_MAX_SPREAD:  # una foto scura (un cielo di notte, ombre) non è uniforme
         raise FilmFrameError(ERR_NO_WINDOW, f"zona non uniforme (scarto {spread:.1f})")
     return left, top, right, bottom
@@ -229,7 +264,7 @@ def _hole_column(bright: np.ndarray, x0: int, x1: int) -> tuple[int, int] | None
 def find_holes(pixels: np.ndarray, window) -> tuple[tuple[int, int], tuple[int, int]]:
     """Le due file di fori ai lati della zona nera (striscia verticale). FilmFrameError se mancano."""
     left, _top, right, _bottom = window
-    bright = pixels.min(axis=2) > HOLE_LEVEL
+    bright = channel_min(pixels) > HOLE_LEVEL
     a = _hole_column(bright, 0, left)
     b = _hole_column(bright, right, pixels.shape[1])
     if a is None or b is None:
@@ -317,10 +352,60 @@ def scaled(frame: FilmFrame, long_side: int) -> FilmFrame:
     return FilmFrame(pixels, (s(left), s(top), s(right), s(bottom)), ((s(a0), s(a1)), (s(b0), s(b1))), frame.builtin)
 
 
+def strip_kind(photo_h: int, photo_w: int) -> str:
+    """Con i fori (STRIP_135) se le proporzioni della foto sono vicine a una di `strip_135.aspects`,
+    altrimenti la variante medio formato senza fori (STRIP_120)."""
+    data = frame_data()
+    aspect = max(photo_h, photo_w) / max(1, min(photo_h, photo_w))
+    near = any(abs(aspect / a - 1) <= data.aspect_tolerance for a in data.holes_aspects)
+    return STRIP_135 if near else STRIP_120
+
+
+def _check_photo(photo_h: int, photo_w: int) -> None:
+    data = frame_data()
+    if min(photo_h, photo_w) < data.min_photo_side:
+        raise FilmFrameError(ERR_PHOTO_TOO_SMALL, f"{photo_w}×{photo_h}")
+    if max(photo_h, photo_w) / min(photo_h, photo_w) > data.max_aspect:
+        raise FilmFrameError(ERR_BAD_ASPECT, f"{photo_w}×{photo_h}")
+
+
+def user_frame_mismatch(frame: FilmFrame, photo_h: int, photo_w: int) -> bool:
+    """Cornice dell'utente con la zona nera di proporzioni diverse dalla foto oltre la tolleranza:
+    resta com'è (nero in più attorno alla foto) e la finestra Esporta lo dice."""
+    if frame.builtin:
+        return False
+    left, top, right, bottom = frame.window
+    window = max(right - left, bottom - top) / max(1, min(right - left, bottom - top))
+    photo = max(photo_h, photo_w) / max(1, min(photo_h, photo_w))
+    return abs(window / photo - 1) > frame_data().aspect_tolerance
+
+
+@lru_cache(maxsize=4)
+def _hole_band(frame: FilmFrame) -> tuple[int, int]:
+    """(prima riga, righe) di un passo intero dei fori al centro della striscia, da un punto a
+    metà tra due fori al successivo: ripetuto, dà una striscia lunga a piacere con fori interi."""
+    a0, a1 = frame.holes[0]
+    rows = (channel_min(frame.pixels[:, a0:a1]) > HOLE_LEVEL).any(axis=1)
+    edges = np.flatnonzero(np.diff(np.concatenate(([0], rows.astype(np.int8), [0]))))
+    starts, ends = edges[::2], edges[1::2]
+    whole = (starts > 0) & (ends < len(rows))  # fori tagliati in cima o in fondo: si saltano
+    centers = [(s + e) / 2 for s, e in zip(starts[whole], ends[whole])]
+    if len(centers) < MIN_HOLES:
+        raise FilmFrameError(ERR_NO_HOLES, "passo dei fori")
+    pitch = int(round(float(np.median(np.diff(centers)))))
+    middle = len(centers) // 2 - 1
+    start = int(round((centers[middle] + centers[middle + 1]) / 2))
+    if start + pitch > frame.pixels.shape[0]:
+        raise FilmFrameError(ERR_NO_HOLES, "passo dei fori")
+    return start, pitch
+
+
 @lru_cache(maxsize=2)  # l'export usa una cornice e un testo per volta; 2 copie da circa 50 MB al massimo
-def _prepared(frame: FilmFrame, text: str, font_id: str | None) -> tuple[np.ndarray, tuple[int, int, int, int]]:
+def _prepared(frame: FilmFrame, text: str, font_id: str | None,
+              periods: int = 0) -> tuple[np.ndarray, tuple[int, int, int, int]]:
     """La cornice incorporata stretta ai fori, con il bordo del testo se c'è e lo stesso spazio
-    dall'altra parte (vedi in cima). Le cornici dell'utente restano come sono."""
+    dall'altra parte (vedi in cima). Con `periods` la striscia è lunga quel numero di passi dei
+    fori (zona nera lungo tutta la striscia). Le cornici dell'utente restano come sono."""
     if not frame.builtin:
         return frame.pixels, frame.window
     data = frame_data()
@@ -331,6 +416,13 @@ def _prepared(frame: FilmFrame, text: str, font_id: str | None) -> tuple[np.ndar
     text_h = round(data.height_vs_hole * hole)
     band = text_h + 2 * edge if text else 0
     pixels, window = frame.pixels, frame.window
+    if periods:
+        start, pitch = _hole_band(frame)
+        pixels = pixels[start + np.arange(periods * pitch) % pitch]
+        window = (window[0], 0, window[2], periods * pitch)
+        # colonne dei fori misurate sul solo passo ripetuto (la striscia è appena inclinata)
+        cols = np.flatnonzero((channel_min(pixels[:pitch]) > HOLE_LEVEL).any(axis=0))
+        a0, b1 = int(cols[cols < window[0]].min()), int(cols[cols >= window[2]].max()) + 1
     height, width = pixels.shape[:2]
     x0, x1 = a0 - edge, b1 + edge
     # Il bordo del testo va a sinistra e lo STESSO spazio anche a destra: la striscia resta
@@ -369,18 +461,69 @@ def _draw_text(pixels: np.ndarray, text: str, data: FrameData, font_spec: FrameF
     return out
 
 
+def _turned(pixels: np.ndarray, window) -> tuple[np.ndarray, tuple[int, int, int, int]]:
+    """Un quarto di giro orario: (x, y) -> (altezza - 1 - y, x)."""
+    left, top, right, bottom = window
+    height = pixels.shape[0]
+    return np.rot90(pixels, k=-1), (height - bottom, left, height - top, right)
+
+
+def _medium_size(photo_h: int, photo_w: int) -> tuple[int, int, int, int]:
+    """Bordo sui lati lunghi, bordo alle estremità, altezza e larghezza (in verticale) della
+    variante medio formato: solo aritmetica, per `framed_size` senza costruire i pixel."""
+    data = frame_data()
+    size = (photo_h * photo_w) ** 0.5  # stesso bordo per un quadrato e un panoramico della stessa area
+    side = max(2, round(data.medium_side * size))
+    ends = max(1, round(data.medium_ends * size))
+    return side, ends, max(photo_h, photo_w) + 2 * ends, min(photo_h, photo_w) + 2 * side
+
+
+def _medium(frame: FilmFrame, photo_h: int, photo_w: int, text: str, font_id: str | None):
+    """Variante medio formato (senza fori) alla scala della foto: nero della cornice incorporata
+    attorno alla foto, bordo più largo sui lati lunghi, testo sul bordo sinistro. Senza cache:
+    è grande quanto la foto (un 6000×6000 sono circa 108 MB)."""
+    data = frame_data()
+    across, along = min(photo_h, photo_w), max(photo_h, photo_w)  # in verticale: lato lungo in altezza
+    side, ends, _height, _width = _medium_size(photo_h, photo_w)
+    height, width = along + 2 * ends, across + 2 * side  # dai pixel veri: `framed_size` si confronta con questi
+    left, top, right, bottom = frame.window
+    # il nero lontano dai fori: ai lati della zona nera c'è l'alone arancione della luce dei fori,
+    # che ripetuto si vedeva sul bordo della variante (prova del 6x17)
+    inset = (right - left) // 20
+    black = frame.pixels[top:bottom, left + inset:right - inset]
+    pixels = np.tile(black, (-(-height // black.shape[0]), -(-width // black.shape[1]), 1))[:height, :width]
+    pixels = np.ascontiguousarray(pixels)
+    text = " ".join(text.split())[:data.max_chars]
+    if text:
+        text_h = max(4, round(0.5 * side))
+        pixels = _draw_text(pixels, text, data, data.font(font_id), (side - text_h) // 2, text_h)
+    window = (side, ends, side + across, ends + along)
+    return _turned(pixels, window) if photo_w > photo_h else (pixels, window)
+
+
 def _layout(frame: FilmFrame, photo_h: int, photo_w: int, text: str, font_id: str | None):
     """Pixel della cornice nel verso giusto, zona nera, scala e margini (in pixel della foto)."""
-    pixels, (left, top, right, bottom) = _prepared(frame, text, font_id)
+    _check_photo(photo_h, photo_w)
     long = max(photo_h, photo_w)
     data = frame_data()  # stessi margini per la cornice incorporata e per quelle dell'utente
     across = data.holes_side * long  # verso i fori
     along = data.ends * long         # verso le estremità della striscia
+    if frame.builtin and strip_kind(photo_h, photo_w) == STRIP_120:
+        pixels, window = _medium(frame, photo_h, photo_w, text, font_id)
+        return pixels, window, 1.0
+    if frame.builtin:  # striscia 135 lungo il lato lungo della foto, lunga quanto serve
+        left, _top, right, _bottom = frame.window
+        scale = (min(photo_h, photo_w) + 2 * across) / (right - left)
+        _start, pitch = _hole_band(frame)
+        periods = max(1, int(np.ceil((long + 2 * along) / scale / pitch - 1e-9)))
+        pixels, window = _prepared(frame, text, font_id, periods)
+        if photo_w > photo_h:
+            pixels, window = _turned(pixels, window)
+        return pixels, window, scale
+    pixels, (left, top, right, bottom) = _prepared(frame, text, font_id)
     margin_x, margin_y = across, along
     if (photo_w > photo_h) != (right - left > bottom - top) and photo_w != photo_h:
-        height = pixels.shape[0]
-        pixels = np.rot90(pixels, k=-1)  # un quarto di giro orario: (x, y) -> (altezza - 1 - y, x)
-        left, top, right, bottom = height - bottom, left, height - top, right
+        pixels, (left, top, right, bottom) = _turned(pixels, (left, top, right, bottom))
         margin_x, margin_y = along, across
     scale = max((photo_w + 2 * margin_x) / (right - left), (photo_h + 2 * margin_y) / (bottom - top))
     return pixels, (left, top, right, bottom), scale
@@ -388,6 +531,10 @@ def _layout(frame: FilmFrame, photo_h: int, photo_w: int, text: str, font_id: st
 
 def framed_size(frame: FilmFrame, photo_h: int, photo_w: int, text: str = "", font_id: str | None = None):
     """Altezza e larghezza del JPEG con la cornice per una foto di questa misura."""
+    if frame.builtin and min(photo_h, photo_w) > 0 and strip_kind(photo_h, photo_w) == STRIP_120:
+        _check_photo(photo_h, photo_w)
+        _side, _ends, height, width = _medium_size(photo_h, photo_w)
+        return (width, height) if photo_w > photo_h else (height, width)
     pixels, _window, scale = _layout(frame, photo_h, photo_w, text, font_id)
     return round(pixels.shape[0] * scale), round(pixels.shape[1] * scale)
 

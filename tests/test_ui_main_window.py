@@ -263,6 +263,7 @@ ENABLED = {"settings", "quit", "library", "develop", "theme_camera_oscura",
            "theme_tavolo_luminoso", "minimize", "full_screen", "about",
            "import", "remove_roll", "pick", "reject", "unflag", "previous", "next",
            "export",
+           "remove_frames", "remeasure",
            "panels", "lights_out",  # Tab (sull'anteprima o sul provino) e L
            "view_bar",  # T mostra / nasconde il pannellino della vista
            "shortcuts"}  # Aiuto › Scorciatoie apre la pagina delle Impostazioni

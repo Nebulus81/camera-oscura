@@ -73,3 +73,25 @@ def _stop_the_suite(request):
         sys.stderr.flush()
         os._exit(3)
     return stop
+
+
+@pytest.fixture(autouse=True)
+def _no_narrow_screen_rule():
+    """Lo schermo finto della piattaforma offscreen è largo 800 px: la regola degli schermi
+    stretti (`MainWindow.fit_screen`, `fit_dialog`, `_back_on_screen`) chiuderebbe un
+    pannello laterale, stringerebbe le finestre di dialogo e riporterebbe la finestra (minimo
+    1246 px) dentro lo schermo in ogni test. Spenta qui; la regola si prova in
+    sottoprocessi con uno schermo vero di 1366 × 768 al 125% (`test_ui_narrow_screens_and_links.py`).
+    Senza la fixture `monkeypatch`: richiesta qui, si creerebbe prima della finestra del test e
+    annullerebbe le sostituzioni del test DOPO la chiusura della finestra."""
+    from camera_oscura.ui.dialogs import export, import_roll, settings
+    from camera_oscura.ui.main_window import MainWindow
+    saved = [(MainWindow, name, getattr(MainWindow, name)) for name in ("fit_screen", "_back_on_screen")]
+    saved += [(module, "fit_dialog", module.fit_dialog) for module in (export, import_roll, settings)]
+    MainWindow.fit_screen = lambda self, screen=None: None
+    MainWindow._back_on_screen = lambda self: None
+    for module in (export, import_roll, settings):
+        module.fit_dialog = lambda dialog: None
+    yield
+    for owner, name, value in saved:
+        setattr(owner, name, value)

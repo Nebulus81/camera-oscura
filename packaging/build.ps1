@@ -9,15 +9,32 @@
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
+# I pacchetti firmati non si cancellano mai (le firme minisign non si rifanno senza la chiave): con
+# anche un solo .minisig in release\, dist\ o build\ la build si ferma PRIMA di toccare qualunque file
+$signed = @("release", "dist", "build") | ForEach-Object { Join-Path $root $_ } | Where-Object { Test-Path $_ } |
+    ForEach-Object { Get-ChildItem $_ -Recurse -File -Filter *.minisig }
+if ($signed) {
+    $signed | ForEach-Object { Write-Host "  firmato: $($_.FullName)" }
+    throw "Ci sono pacchetti firmati in release\: spostali fuori dal progetto prima di ricostruire"
+}
 $python = Join-Path $root ".venv\Scripts\python.exe"
-$version = & $python -c "from importlib.metadata import version; print(version('camera-oscura'))"
-if (-not $version) { throw "Versione non trovata: il pacchetto è installato nel .venv?" }
+# Versione da pyproject.toml tramite version.py: mostrata (nomi dei file, installer) e dei file
+# Windows. Una versione scritta male ferma la build qui, con il messaggio di version.py.
+$version = & $python -m camera_oscura.version display
+if ($LASTEXITCODE -ne 0) { throw "Versione non valida: correggi pyproject.toml e reinstalla (pip install -e .)" }
+$fileVersion = & $python -m camera_oscura.version file
+if ($LASTEXITCODE -ne 0) { throw "Versione non valida: correggi pyproject.toml e reinstalla (pip install -e .)" }
 $release = Join-Path $root "release"
 $app = Join-Path $root "dist\Camera Oscura"
 
-Write-Host "Camera Oscura $version"
+Write-Host "Camera Oscura $version (file $fileVersion)"
 Remove-Item -Recurse -Force (Join-Path $root "build"), (Join-Path $root "dist"), $release -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force $release | Out-Null
+
+# 0. Motore in Rust (rust/): compilato e installato nel .venv; se manca Rust o la compilazione
+#    non riesce la build si ferma (un pacchetto senza il motore Rust non deve uscire per sbaglio)
+& $python scripts\build_rust.py
+if ($LASTEXITCODE -ne 0) { throw "Motore Rust non compilato: vedi il messaggio di build_rust.py" }
 
 # 1. Cartella dell'app (PyInstaller)
 & $python -m PyInstaller packaging\camera_oscura.spec --noconfirm --distpath dist --workpath build
@@ -34,7 +51,7 @@ $iscc = @(
     "$env:ProgramFiles\Inno Setup 6\ISCC.exe"
 ) | Where-Object { Test-Path $_ } | Select-Object -First 1
 if ($iscc) {
-    & $iscc "/DAppVersion=$version" "/DSourceDir=$app" "/DOutputDir=$release" packaging\installer.iss
+    & $iscc "/DAppVersion=$version" "/DFileVersion=$fileVersion" "/DSourceDir=$app" "/DOutputDir=$release" packaging\installer.iss
     if ($LASTEXITCODE -ne 0) { throw "Inno Setup non è riuscito" }
 } else {
     Write-Warning "Inno Setup 6 non trovato: niente programma di installazione (solo lo zip)."

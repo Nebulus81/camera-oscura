@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QAbstractItemView, QListView, QListWidget
 from camera_oscura.ui.library.contact_sheet import MIN_WIDTH, ContactSheetDelegate, paint_wax
 
 STRIP_FRAME_WIDTH = MIN_WIDTH  # lato lungo della foto nella striscia
+STRIP_PAD = 6  # px sopra e sotto la pellicola: la barra del tema la incornicia anche se è piena
 
 
 class Filmstrip(QListWidget):
@@ -33,7 +34,7 @@ class Filmstrip(QListWidget):
         self.setHorizontalScrollMode(QListView.ScrollPerPixel)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         hint = self.strip_delegate.sizeHint(None, None)
-        self.setFixedHeight(hint.height() + self.horizontalScrollBar().sizeHint().height() + 4)
+        self.setFixedHeight(hint.height() + self.horizontalScrollBar().sizeHint().height() + 4 + 2 * STRIP_PAD)
         self.setAccessibleName(self.tr("Filmstrip"))
 
     def set_colors(self, colors: dict[str, str]) -> None:
@@ -54,11 +55,15 @@ class Filmstrip(QListWidget):
 
     def center_current(self) -> None:
         """La striscia al centro se è più corta dell'area, altrimenti il
-        fotogramma corrente al centro."""
+        fotogramma corrente al centro. Contano solo i fotogrammi VISIBILI: con il filtro della
+        striscia (es. 4 scelti su 36) quelli nascosti non occupano posto."""
         cell = self.strip_delegate.sizeHint(None, None).width()
-        free = self.width() - 2 * self.frameWidth() - cell * self.count()
+        shown = sum(not self.item(row).isHidden() for row in range(self.count()))
+        margins = self.viewportMargins()
+        # area = viewport + margini di adesso (frameWidth() vale 2 ma il tema ha il bordo solo in alto)
+        free = self.viewport().width() + margins.left() + margins.right() - cell * shown
         side = max(0, free // 2)
-        self.setViewportMargins(side, 0, side, 0)
+        self.setViewportMargins(side, STRIP_PAD, side, STRIP_PAD)
         item = self.currentItem()
         if item is not None:
             self.scrollToItem(item, QAbstractItemView.PositionAtCenter)

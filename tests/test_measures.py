@@ -73,6 +73,21 @@ def test_outdated_or_broken_measures_are_refused(measured, change, detail):
 
 
 @needs_roll
+def test_measures_with_removed_frames_keep_the_roll_levels(measured):
+    """Un fotogramma tolto dalla Libreria resta nelle misure salvate; il rullino rimasto le
+    accetta (nessuna rimisura) e livelli e anteprima degli altri restano identici al byte."""
+    saved = json.loads(json.dumps(measures_to_dict(measured)))
+    saved["frames"]["IMG_REMOVED"] = saved["frames"]["scan_03"]  # misurato all'import, poi tolto
+    kept = list(measured.spec.frames)
+    again = measured_from_dict(measured.spec, saved)
+    assert list(again.frames) == [f.name for f in kept] and again.roll == measured.roll
+    settings = Settings(builtin_profiles()["kodak-gold-200"])
+    first = make_preview(measured.scan_for(kept[0], half_size=True), settings)
+    second = make_preview(again.scan_for(kept[0], half_size=True), settings)
+    assert np.array_equal(first.pixels, second.pixels)
+
+
+@needs_roll
 @pytest.mark.parametrize("rotation", [0, 1])
 def test_negative_matches_the_positive(measured, rotation):
     """Il "prima" si sovrappone al "dopo": stesse dimensioni, anche ruotato; resta arancione."""

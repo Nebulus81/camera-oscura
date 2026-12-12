@@ -13,10 +13,9 @@ Testi in inglese dentro tr(): la traduzione italiana sta nei file di Qt.
 from __future__ import annotations
 
 import os
-from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QEvent, QPoint, QPointF, QRect, QRectF, QSettings, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QByteArray, QCoreApplication, QEvent, QPoint, QPointF, QRect, QRectF, QSettings, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QAction, QActionGroup, QColor, QDesktopServices, QKeySequence, QPainter, QRadialGradient
 from PySide6.QtWidgets import (
     QApplication, QButtonGroup, QDialog, QFrame, QHBoxLayout, QLabel, QMainWindow, QMenu,
@@ -24,15 +23,15 @@ from PySide6.QtWidgets import (
 )
 
 from camera_oscura.catalog.catalog import PICK, REJECT, UNFLAGGED, Catalog, CatalogError
-from camera_oscura.core.export.metadata import APP_PACKAGE
 from camera_oscura.core.film_profiles import builtin_profiles
 from camera_oscura.core.roll_batch import RollSpecError, roll_spec_from_dict
 from camera_oscura.ui import motion
 from camera_oscura.ui.prefs import pref_bool
 from camera_oscura.ui.widgets.elided import ElidedLabel
 from camera_oscura.ui.window_place import normal_as_maximized, restore_normal
+from camera_oscura.version import app_version
 from camera_oscura.ui.develop.page import DevelopPage
-from camera_oscura.ui.library.page import LibraryPage
+from camera_oscura.ui.library.page import LibraryPage, remove_frames_text
 from camera_oscura.ui.themes.theme import (
     DEFAULT_THEME, THEME_IDS, ThemeError, load_theme, palette, stylesheet, svg_icon,
 )
@@ -42,6 +41,8 @@ THEME_KEY = "appearance/theme"
 CATALOG_FILE = "catalog.sqlite"  # accanto al file delle preferenze
 FILM_KEY = "import/film_profile"  # ultimo profilo pellicola scelto nella finestra Importa
 MIN_WIDTH = 1024  # finestra mai più stretta
+# ci sta su 1366 × 768 al 125% (1093 × 576 px logici meno la barra del titolo)
+MIN_HEIGHT = 520
 # Dove si era alla chiusura: pagina, rullino e fotogramma
 SESSION_PAGE_KEY, SESSION_ROLL_KEY, SESSION_FRAME_KEY = "session/page", "session/roll", "session/frame"
 # Finestra all'avvio: misura e posizione in finestra (saveGeometry)
@@ -107,13 +108,6 @@ def saved_theme_id(settings: QSettings) -> str:
     return value if value in THEME_IDS else DEFAULT_THEME
 
 
-def app_version() -> str:
-    try:
-        return version(APP_PACKAGE)
-    except PackageNotFoundError:  # shortcut: senza installazione; con PyInstaller serve copy_metadata
-        return "?"
-
-
 class LightsOverlay(QWidget):
     """Luci attenuate o spente (L): un velo nero su tutta la finestra tranne
     l'anteprima dello Sviluppo. Non prende il mouse né la tastiera."""
@@ -168,7 +162,7 @@ class MainWindow(QMainWindow):
         # Larghezza minima dalle pagine (con la Libreria aperta i filtri non si tagliano
         # mai), almeno 1024 grazie alla testata (sotto, `_build_topbar`): con un minimo esplicito
         # della finestra Qt ignorerebbe quello delle pagine
-        self.setMinimumHeight(640)
+        self.setMinimumHeight(MIN_HEIGHT)
 
         self.catalog_error = ""
         try:
@@ -195,6 +189,9 @@ class MainWindow(QMainWindow):
         self.lights = LightsOverlay(central, self.develop.preview)  # L
         for watched in (self.develop.preview, self.library.sheet):  # Tab = pannelli (vedi eventFilter)
             watched.installEventFilter(self)
+        for page in (self.library, self.develop):  # schermo stretto: la finestra resta dentro
+            for panel in (page.left_panel, page.right_panel):
+                panel.toggled.connect(lambda _on: self._schedule_on_screen())
 
         self.set_theme(self.theme_id)
         from camera_oscura.ui.develop.page import stored_view_bar
@@ -226,6 +223,8 @@ class MainWindow(QMainWindow):
         self.library.jobStatus.connect(self.develop.set_measuring)
         self.library.jobFinished.connect(self.develop.roll_measured)
         self.library.rollRemoved.connect(self.develop.roll_removed)
+        self.library.framesRemoved.connect(self.develop.frames_removed)
+        self.develop.removeFramesRequested.connect(lambda roll_id, names: self.remove_frames(names, roll_id))
         self.library.rollRenamed.connect(lambda _roll: self.develop.reload_rolls())
         # Menu "Roll" della testata (in tutti e due i moduli): sceglie il rullino della
         # pagina mostrata e segue quello della Libreria
@@ -240,6 +239,26 @@ class MainWindow(QMainWindow):
         if self.library.job is not None:  # import ripreso all'avvio, prima di questi collegamenti
             self.develop.set_measuring(self.library.job.roll_id, self.library.progress_label.text())
         self.pages.addWidget(self.develop)
+
+    def _frames_to_remove(self) -> tuple[int | None, list[str]]:
+        page = self._module()
+        return page.roll_id, (page.selected_names() if page.roll_id is not None else [])
+
+    def _update_remove_frames(self) -> None:
+        """La voce del menu File dice quanti fotogrammi toglie; spenta senza fotogrammi
+        o durante la misura del rullino."""
+        action = self.actions["remove_frames"]
+        roll_id, names = self._frames_to_remove()
+        action.setText(remove_frames_text(max(1, len(names))))
+        action.setEnabled(self.catalog is not None and bool(names) and self.library.can_remove_frames(roll_id))
+        self.actions["remeasure"].setEnabled(self.catalog is not None and roll_id is not None
+                                             and self.library.job is None)
+
+    def remove_frames(self, names: list[str] | None = None, roll_id: int | None = None) -> bool:
+        """Toglie i fotogrammi scelti nella pagina mostrata (o questi, dalla striscia dello Sviluppo)."""
+        if names is None:
+            roll_id, names = self._frames_to_remove()
+        return self.library.remove_frames(roll_id, names)
 
     def switch_module(self, index: int) -> None:
         """Dalle linguette e da G / D: linguetta e pagina cambiano NELLO STESSO
@@ -343,14 +362,8 @@ class MainWindow(QMainWindow):
             self.library.abort_import()
 
     def remeasure_roll(self, roll_id: int) -> None:
-        """"Re-measure the roll" dallo Sviluppo: il lavoro della Libreria (un rullino alla volta)."""
-        job = self.library.job
-        if job is not None:
-            if job.roll_id != roll_id:
-                QMessageBox.information(self, self.tr("Re-measure the roll"), self.tr(
-                    "Another roll is being measured. Try again when it is ready."))
-            return
-        self.library.start_job(roll_id, remeasure=True)
+        """"Re-measure the roll" (Sviluppo, menu File): il lavoro della Libreria (un rullino alla volta)."""
+        self.library.remeasure_roll(roll_id)
 
     # ------------------------------------------------------------------ menu
 
@@ -379,8 +392,13 @@ class MainWindow(QMainWindow):
         m = bar.addMenu(self.tr("&File"))
         add(m, "import", self.tr("Import Roll…"), "Ctrl+Shift+I",
             self.import_roll if self.catalog is not None else None)
+        add(m, "remove_frames", remove_frames_text(1), None,
+            (lambda: self.remove_frames()) if self.catalog is not None else None)
+        add(m, "remeasure", self.tr("Re-measure the roll"), None,
+            (lambda: self.remeasure_roll(self._module().roll_id)) if self.catalog is not None else None)
         add(m, "remove_roll", self.tr("Remove Roll from Catalog…"), None,
             (lambda: self.library.remove_current_roll()) if self.catalog is not None else None)
+        m.aboutToShow.connect(self._update_remove_frames)
         add(m, "export", self.tr("Export…"), "Ctrl+Shift+E", self.export if self.catalog is not None else None)
         m.addSeparator()
         add(m, "settings", self.tr("Settings…"), "Ctrl+,", self.open_settings)
@@ -546,8 +564,10 @@ class MainWindow(QMainWindow):
                 theme_id, error.code, error.detail))
             theme_id, theme = DEFAULT_THEME, load_theme(DEFAULT_THEME)
         app = QApplication.instance()
-        app.setPalette(palette(theme))
-        app.setStyleSheet(stylesheet(theme))
+        from camera_oscura.ui.event_router import STYLE_STORM, paused_for
+        with paused_for(STYLE_STORM):  # il tempo del cambio di tema è quasi tutto qui dentro (Qt)
+            app.setPalette(palette(theme))
+            app.setStyleSheet(stylesheet(theme))
         for button in (self.help_button, self.settings_button):
             button.setIcon(svg_icon(button.property("iconName"), theme.colors["text2"]))
         motion.hover_fade().colors = theme.colors
@@ -763,7 +783,9 @@ class MainWindow(QMainWindow):
             "folder_not_writable": self.tr("Camera Oscura cannot write in the folder"),
             "settings_unreadable": self.tr("its settings cannot be read (open it in Develop)"),
             "measures_outdated": self.tr("the roll must be measured again (Develop › Re-measure)"),
-        }.get(code, code)
+            "frame_bad_aspect": self.tr("the photo is too long and narrow for the film border (export it without one)"),
+            "frame_photo_too_small": self.tr("the photo is too small for the film border"),
+        }.get(code, self.tr("it could not be exported"))  # mai un codice interno
 
     def show_export_summary(self, text: str, problems: bool) -> None:
         (QMessageBox.warning if problems else QMessageBox.information)(self, self.tr("Export"), text)
@@ -805,12 +827,75 @@ class MainWindow(QMainWindow):
             self.showMaximized()
             return
         restored = isinstance(geometry, (QByteArray, bytes)) and self.restoreGeometry(QByteArray(geometry))
-        if not restored or not self._title_on_screen():
+        centre = not restored or not self._title_on_screen()
+        if centre:
             self._centre_on_primary()
         if pref_bool(self.settings, WINDOW_MAXIMIZED_KEY, False):
             self.showMaximized()
         else:
             self.show()
+            if centre:  # solo ora (foglio di stile applicato) il minimo della barra è quello vero:
+                self.library._fit_filters()  # senza, la finestra cresceva verso destra dopo la comparsa
+                self.fit_screen()
+                self._centre_on_primary()
+
+    def fit_screen(self, screen=None) -> None:
+        """Schermo stretto (es. 1366 px al 125%): se la finestra con tutti i pannelli
+        aperti non ci sta, nella Libreria i pulsanti P / X / U diventano compatti e in ogni pagina
+        resta aperto un pannello laterale alla volta (`SideSplitter.fit`). Rifatto quando la
+        finestra passa su un altro schermo."""
+        screen = screen or self.screen() or QApplication.primaryScreen()
+        room = screen.availableGeometry().width()
+        self.library.set_compact(False)
+        self.library.set_compact(self.library.splitter.need(False, True) > room)  # anche da solo non ci sta
+        for page in (self.library, self.develop):
+            page.splitter.fit(room)
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        if event.size().width() > event.oldSize().width() > 0:  # cresciuta: forse per il minimo
+            self._schedule_on_screen()
+
+    def _schedule_on_screen(self) -> None:
+        QTimer.singleShot(0, self, lambda: None if self._closed else self._back_on_screen())
+
+    def _back_on_screen(self) -> None:
+        """Schermo stretto: se la finestra esce dallo schermo in
+        larghezza (una pagina ha chiesto più spazio, es. un pannello aperto, o era già fuori dopo
+        un aggancio), si chiude un pannello laterale dove non ci stanno tutti e due e la finestra
+        torna dentro lo schermo, anche dopo che il pannello si richiude. Qt allarga la finestra
+        quando il minimo cresce ma non la restringe più quando cala."""
+        if self.isFullScreen() or self._full_preview is not None or not self.isVisible():
+            return
+        screen = self.screen() or QApplication.primaryScreen()
+        room, desk = screen.availableGeometry(), screen.availableVirtualGeometry()
+        # l'area della finestra, non la cornice: i bordi invisibili di Windows escono dallo
+        # schermo anche da agganciata o ingrandita. A cavallo di due monitor si vede: resta lì.
+        area = self.geometry()
+        if area.left() >= desk.left() and area.right() <= desk.right():
+            return
+        self.fit_screen()
+        self.layout().activate()  # il minimo della finestra scende subito (pannello chiuso)
+        if self.isMaximized():  # di nuovo ingrandita: si riadatta allo schermo
+            if self.minimumSizeHint().width() <= room.width():  # mai in ciclo se non ci sta comunque
+                self.showNormal()
+                self.showMaximized()
+            return
+        width = max(self.minimumSizeHint().width(), min(self.width(), room.width()))
+        self.resize(width, self.height())
+        x = max(room.left(), min(area.left(), room.right() + 1 - width))
+        self.move(self.frameGeometry().left() + x - area.left(), self.frameGeometry().top())
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        handle = self.windowHandle()
+        if handle is not None and not getattr(self, "_screen_watched", False):
+            self._screen_watched = True
+            handle.screenChanged.connect(lambda screen: self.fit_screen(screen))
+            # i minimi veri (filtri, pannelli) si conoscono solo con il foglio di stile applicato
+            QTimer.singleShot(0, self, lambda: None if self._closed else self.fit_screen())
+            # miniature rimaste da rifare in tutti i rullini (anche senza aprire lo Sviluppo)
+            self.develop.others_timer.start()
 
     def _title_on_screen(self) -> bool:
         """La barra del titolo si vede almeno in parte (si può prendere col mouse) su uno schermo."""
@@ -963,9 +1048,27 @@ class MainWindow(QMainWindow):
 
         self.showFullScreen() if checked else self.showNormal()
 
+    def about_text(self) -> str:
+        from camera_oscura.ui.dialogs.settings import about_links
+        text = self.tr("<b>Camera Oscura</b> {0}<br><br>From camera-scanned film negatives to finished "
+                       "photos: a JPEG to share, or a DNG for Lightroom.<br><br>Fonts: Fraunces and "
+                       "IBM Plex, SIL Open Font License 1.1.").format(app_version())
+        links = [f'<a href="{url}">{QCoreApplication.translate("SettingsDialog", label)}</a>'
+                 for key, label, url in about_links() if url]
+        return text + ("<br><br>" + " · ".join(links) if links else "")
+
+    def about_box(self) -> QMessageBox:
+        """Aiuto › Informazioni (da mostrare con exec). I link aprono il browser di sistema, con
+        un messaggio se non si apre."""
+        from camera_oscura.ui.dialogs.settings import open_link
+        box = QMessageBox(QMessageBox.NoIcon, self.tr("About Camera Oscura"), self.about_text(),
+                          QMessageBox.Ok, self)
+        box.setTextFormat(Qt.RichText)
+        label = box.findChild(QLabel, "qt_msgbox_label")
+        if label is not None:
+            label.setOpenExternalLinks(False)
+            label.linkActivated.connect(lambda url: open_link(box, url))
+        return box
+
     def show_about(self) -> None:
-        QMessageBox.about(
-            self, self.tr("About Camera Oscura"),
-            self.tr("<b>Camera Oscura</b> {0}<br><br>Turns film negative scans made with a "
-                    "digital camera into files ready for Lightroom.<br><br>Fonts: Fraunces and "
-                    "IBM Plex, SIL Open Font License 1.1.").format(app_version()))
+        self.about_box().exec()

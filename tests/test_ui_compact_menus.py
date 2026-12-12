@@ -171,6 +171,29 @@ def test_filters_never_cut_at_the_narrowest_window(app, tmp_path, language, erro
     w.close()
 
 
+@pytest.mark.parametrize("language", ["en", "it"], indirect=True)
+def test_size_label_always_whole(app, tmp_path, language, errors):
+    """La scritta "Size" / "Miniature" accanto al cursore resta sempre intera: con poco posto si
+    accorcia il cursore (mai sotto il minimo), con posto torna alla misura normale. ERRORE VOLUTO:
+    finestra ridimensionata sotto il minimo."""
+    from camera_oscura.ui.library.page import SIZE_SLIDER_WIDTHS
+    w = MainWindow(QSettings(str(tmp_path / "prefs.ini"), QSettings.IniFormat))
+    lib = w.library
+    assert lib.size_label.text() == ("Miniature" if language == "it" else "Size")
+    w.library.select_roll(_fake_roll(w, tmp_path))
+    _shown(app, w)
+    for width in (800, w.minimumWidth()):
+        w.resize(width, 800)
+        _settle(app)
+        assert lib.size_label.isVisible() and lib.size_label.width() >= lib.size_label.sizeHint().width()
+        assert lib.size_slider.width() >= SIZE_SLIDER_WIDTHS[0]
+        assert _filters_whole(w)
+    w.resize(1900, 900)
+    _settle(app)
+    assert lib.size_slider.width() == SIZE_SLIDER_WIDTHS[1]
+    w.close()
+
+
 def test_wide_saved_panels_give_way_to_the_filters(app, tmp_path, errors):
     """ERRORE VOLUTO: pannelli salvati al massimo (380 e 440) e finestra al minimo: i pannelli si
     stringono, i filtri restano interi."""

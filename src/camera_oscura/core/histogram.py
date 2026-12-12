@@ -46,6 +46,24 @@ class Histogram:
         return len(self.red)
 
 
+def count_levels(values: np.ndarray, bins: int = DEFAULT_BINS) -> np.ndarray:
+    """Come `np.histogram(values, bins=bins, range=(0, 1))[0]`, circa 4 volte più veloce.
+
+    Con valori float32 e un numero di livelli potenza di 2 il conto è esatto: x × livelli non
+    arrotonda (moltiplicare per una potenza di 2 cambia solo l'esponente) e i bordi dei livelli
+    di np.histogram (i / livelli) sono gli stessi numeri; quindi il livello di x è la sua parte
+    intera, con 1,0 nell'ultimo come in np.histogram. Fuori da 0..1 e NaN non contano. Negli
+    altri casi si usa np.histogram."""
+    if values.dtype != np.float32 or bins < 1 or bins & (bins - 1):
+        return np.histogram(values, bins=bins, range=(0.0, 1.0))[0]
+    inside = (values >= 0) & (values <= 1)
+    if not inside.all():
+        values = values[inside]
+    index = (values * np.float32(bins)).astype(np.intp)
+    index[index == bins] = bins - 1
+    return np.bincount(index.ravel(), minlength=bins)
+
+
 def compute_histogram(prophoto: np.ndarray, bins: int = DEFAULT_BINS) -> Histogram:
     """Istogramma di un'immagine ProPhoto RGB lineare (es. dopo le regolazioni)."""
     pixels = prophoto.shape[0] * prophoto.shape[1]
@@ -53,7 +71,13 @@ def compute_histogram(prophoto: np.ndarray, bins: int = DEFAULT_BINS) -> Histogr
     small = np.ascontiguousarray(prophoto[::step, ::step], dtype=np.float32)
     linear = apply_matrix(small, PROPHOTO_TO_SRGB)  # sRGB lineare, prima dei limiti
     del small
+    return histogram_of_srgb(linear, srgb_encode(linear), bins)
 
+
+def histogram_of_srgb(linear: np.ndarray, encoded: np.ndarray, bins: int = DEFAULT_BINS) -> Histogram:
+    """L'istogramma da un'immagine già portata in sRGB: `linear` lineare (prima dei limiti),
+    `encoded` = srgb_encode(linear). Serve a chi ha già fatto questi conti per lo schermo
+    (catalog.previews.screen_and_histogram): stesso risultato di compute_histogram."""
     top = channel_max(linear)
     highlights = float(np.mean(top > 1.0))
     shadows = float(np.mean(top < _BLACK_LEVEL))
@@ -61,18 +85,13 @@ def compute_histogram(prophoto: np.ndarray, bins: int = DEFAULT_BINS) -> Histogr
 
     # Luminosità calcolata sui valori lineari (è la luce vera), poi codificata.
     luminance = linear @ SRGB_TO_XYZ_D65[1].astype(np.float32)
-    encoded = srgb_encode(linear)
     encoded_luminance = srgb_encode(luminance)
 
-    def count(values: np.ndarray) -> np.ndarray:
-        counts, _ = np.histogram(values, bins=bins, range=(0.0, 1.0))
-        return counts
-
     return Histogram(
-        red=count(encoded[..., 0]),
-        green=count(encoded[..., 1]),
-        blue=count(encoded[..., 2]),
-        luminance=count(encoded_luminance),
+        red=count_levels(encoded[..., 0], bins),
+        green=count_levels(encoded[..., 1], bins),
+        blue=count_levels(encoded[..., 2], bins),
+        luminance=count_levels(encoded_luminance, bins),
         highlights_clipped=highlights,
         shadows_clipped=shadows,
     )

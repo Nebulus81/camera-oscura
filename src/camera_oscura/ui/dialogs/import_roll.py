@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QPoint, Qt
+from PySide6.QtCore import QPoint, QSize, Qt
 from PySide6.QtGui import QPalette, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QButtonGroup, QComboBox, QDialog, QFileDialog, QFormLayout, QFrame, QGridLayout,
@@ -32,6 +32,7 @@ from camera_oscura.ui.widgets.name_field import NameField
 from camera_oscura.ui.themes.theme import svg_icon
 from camera_oscura.ui.widgets.notes import step_title
 from camera_oscura.ui.widgets.segments import equal_segments
+from camera_oscura.ui.window_place import fit_dialog
 
 
 def _key(text: str) -> QLabel:
@@ -218,6 +219,20 @@ class SessionBox(QFrame):
             "{0} – {1} · {2} files")).format(first, last, len(self.files)))
 
 
+class _LayoutButton(QPushButton):
+    """Pulsante con un layout dentro (icona e due righe): alto quanto il suo contenuto. Un
+    QPushButton misura solo il proprio testo e il `min-height` del foglio di stile (32 px) vince
+    su `setMinimumHeight`: le due righe si sovrapporrebbero."""
+
+    def sizeHint(self) -> QSize:
+        hint = super().sizeHint()
+        return hint.expandedTo(self.layout().sizeHint()) if self.layout() else hint
+
+    def minimumSizeHint(self) -> QSize:
+        hint = super().minimumSizeHint()
+        return hint.expandedTo(self.layout().minimumSize()) if self.layout() else hint
+
+
 class ImportDialog(QDialog):
     """`exec()`; se accettata, `root`, `roll_name` e `roll_data()` danno il rullino."""
 
@@ -227,6 +242,7 @@ class ImportDialog(QDialog):
         self.setWindowTitle(self.tr("Import a Roll"))
         self.setMinimumSize(900, 560)
         self.resize(1000, 700)  # una colonna, ma larga
+        fit_dialog(self)  # schermi stretti
         self.root: Path | None = None
         self.start_folder = start_folder  # Impostazioni › General › Import from
         self.sessions: list[SessionBox] = []
@@ -253,11 +269,17 @@ class ImportDialog(QDialog):
         body_col.setSpacing(8)
 
         body_col.addWidget(step_title(1, self.tr("Scans")))
+        # Sempre visibile, non un suggerimento: un rullino misto falsa i livelli comuni
+        self.mixed_note = QLabel(self.tr(
+            "One roll = one film, developed together and scanned with the same light. Different films "
+            "or scans: import them as separate rolls (or sessions)."))
+        self.mixed_note.setObjectName("hint")
+        self.mixed_note.setWordWrap(True)
+        body_col.addWidget(self.mixed_note)
         # Campo della cartella neutro e "Browse…" a pillola, come in Esporta; il campo stesso è
         # un pulsante (clic = scegli la cartella)
-        self.folder_button = QPushButton()
+        self.folder_button = _LayoutButton()
         self.folder_button.setObjectName("folderField")
-        self.folder_button.setMinimumHeight(52)  # due righe: quanti RAW e il percorso
         self.folder_button.setAccessibleName(self.tr("Choose the folder with the scans"))
         self.folder_button.clicked.connect(self.choose_folder)
         box = QHBoxLayout(self.folder_button)

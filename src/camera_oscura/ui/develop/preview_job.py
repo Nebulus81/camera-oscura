@@ -27,7 +27,7 @@ import numpy as np
 from PySide6.QtCore import QObject, QThread, Signal
 
 from camera_oscura.catalog.previews import (
-    PREVIEW_SCAN_LONG_SIDE, PreviewCache, display_srgb, make_negative, make_preview,
+    PREVIEW_SCAN_LONG_SIDE, PreviewCache, display_srgb, make_negative, make_preview, screen_and_histogram,
 )
 from camera_oscura.catalog.thumbnails import (
     ThumbnailStore, make_thumbnail, thumbnail_from_rendered,
@@ -35,7 +35,7 @@ from camera_oscura.catalog.thumbnails import (
 from camera_oscura.core import adjustments
 from camera_oscura.core.adjustments import STAGE_CONVERSION
 from camera_oscura.core.export.files import resize_long_side
-from camera_oscura.core.histogram import Histogram, compute_histogram
+from camera_oscura.core.histogram import Histogram
 from camera_oscura.core.render import DEST_PREVIEW, HighlightStats, Settings, develop
 from camera_oscura.core.roll_batch import (
     ERR_SCAN_MISSING, FrameSpec, MeasuredRoll, RollSpec, measured_from_dict,
@@ -259,8 +259,7 @@ class _Worker(QThread):
         developed = self._develop_pixels(pixels, r.settings, preview.baseline_exposure, stoppable=not r.draft)
         if not r.draft and self.interrupted:  # superata proprio ora: niente schermo né istogramma (~0,15 s)
             raise _Superseded
-        positive = display_srgb(developed)
-        histogram = compute_histogram(developed)
+        positive, histogram = screen_and_histogram(developed)
         if r.thumbnail_self and not r.draft and entry["long_side"] == PREVIEW_SCAN_LONG_SIDE:
             self._for_thumbnail = (developed, preview.highlights)  # scritta dopo la consegna
         del developed
@@ -301,6 +300,7 @@ class PreviewJob(QObject):
         self.latest = 0
         self._shown = 0  # numero dell'ultimo risultato consegnato
         self._stopped = False  # finestra chiusa (stop)
+        self.last_interrupted = False  # l'ultimo lavoro finito è stato fermato da una richiesta dell'utente
         self._worker: _Worker | None = None
         self._pending: PreviewRequest | None = None
         self._measured: dict = {}  # (rullino, chiave delle misure) -> MeasuredRoll
@@ -374,6 +374,7 @@ class PreviewJob(QObject):
     def _done(self, worker: _Worker) -> None:
         worker.wait()
         self._worker = None
+        self.last_interrupted = worker.interrupted  # fermato da una richiesta dell'utente
         worker.deleteLater()
         if self._stopped:  # finestra chiusa: nessun segnale verso una pagina con il catalogo chiuso
             return

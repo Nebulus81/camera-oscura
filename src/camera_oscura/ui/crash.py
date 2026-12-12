@@ -38,6 +38,19 @@ def log_native_crashes() -> None:
     faulthandler.enable(file=_native_log, all_threads=True)
 
 
+def note(text: str) -> None:
+    """Una riga nel registro senza finestra (problemi che l'app supera da sola)."""
+    try:
+        path = log_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as f:
+            f.write(f"\n--- {datetime.datetime.now().isoformat(timespec='seconds')}\n{text}\n")
+    except OSError:
+        pass
+    if sys.stderr is not None:
+        print(text, file=sys.stderr)
+
+
 def report(exc_type, exc, tb) -> None:
     """Scrive l'errore nel registro e lo mostra (anche come sys.excepthook)."""
     text = "".join(traceback.format_exception(exc_type, exc, tb))

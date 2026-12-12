@@ -11,12 +11,13 @@ from __future__ import annotations
 import html
 import json
 import math
+import re
 from collections import OrderedDict
 
-from PySide6.QtCore import QCoreApplication, QEasingCurve, QEvent, QPoint, QPointF, QRect, QRectF, QSettings, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QImage, QKeySequence, QPainter, QPen, QPixmap, QShortcut
+from PySide6.QtCore import QAbstractAnimation, QCoreApplication, QEasingCurve, QEvent, QPoint, QPointF, QRect, QRectF, QSettings, QSize, Qt, QTimer, QVariantAnimation, Signal
+from PySide6.QtGui import QColor, QFont, QIcon, QImage, QKeySequence, QPainter, QPen, QPixmap, QShortcut
 from PySide6.QtWidgets import (
-    QApplication, QButtonGroup, QCheckBox, QFrame, QHBoxLayout, QLabel, QListWidget,
+    QApplication, QButtonGroup, QCheckBox, QFrame, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QListWidget,
     QListWidgetItem,
     QMenu, QMessageBox, QProgressBar, QPushButton, QSizePolicy, QSlider, QStackedWidget,
     QStyle, QStyledItemDelegate, QToolButton, QToolTip, QVBoxLayout, QWidget,
@@ -58,32 +59,113 @@ def load_pixmap(path) -> QPixmap | None:
     return None if image.isNull() else QPixmap.fromImage(image)
 
 
+# Forma dei codici interni del motore (es. "not_uniform", "roll_excluded:scan_underexposed").
+INTERNAL_CODE = re.compile(r"[a-z0-9_:]+")
+
+
 def warning_text(code: str) -> str:
-    """Il testo di un avviso del motore; un codice sconosciuto si mostra com'è."""
+    """Il testo di un avviso o di un errore del motore, breve e in parole semplici.
+
+    Un codice interno senza testo (minuscole, cifre, "_" e ":") non si mostra mai: al suo posto
+    un testo generico. Un messaggio libero (es. "TypeError: ...") resta com'è: è il dettaglio."""
     texts = {
-        "frame_not_found": QCoreApplication.translate("warnings", "Frame not found: the whole scan is used."),
-        "frame_cut": QCoreApplication.translate("warnings", "The frame looks cut more than usual: check the crop."),
-        "frame_edge_uncertain": QCoreApplication.translate("warnings", "One edge of the frame is not clearly visible: its position is estimated."),
-        "frame_edges_not_visible": QCoreApplication.translate("warnings", "The film fills the picture: the frame edges are not visible."),
-        "frame_fixed_margin": QCoreApplication.translate("warnings", "Fixed margin crop (no film border visible)."),
-        "auto_uncertain": QCoreApplication.translate("warnings", "Film base found automatically, but uncertain."),
-        "auto_not_found": QCoreApplication.translate("warnings", "Film base not found automatically."),
-        "base_file_not_blank": QCoreApplication.translate("warnings", "The film base shot looks like a real frame."),
-        "roll_excluded:scan_underexposed": QCoreApplication.translate("warnings", "Not used for the roll levels: scan underexposed."),
-        "roll_excluded:brighter_than_base": QCoreApplication.translate("warnings", "Not used for the roll levels: brighter than the film base."),
-        "roll_white_single_frame": QCoreApplication.translate("warnings", "The roll white point comes from a single frame."),
-        "roll_no_frames": QCoreApplication.translate("warnings", "No usable frames for the roll levels: each frame uses its own."),
-        "roll_bad_axis": QCoreApplication.translate("warnings", "Roll levels not reliable: each frame uses its own."),
-        "no_session_base": QCoreApplication.translate("warnings", "No film base for this session: the frame cannot be converted."),
-        "scan_missing": QCoreApplication.translate("warnings", "The scan file is missing: this frame was not measured."),
-        "scan_unreadable": QCoreApplication.translate("warnings", "The scan file cannot be read (damaged or not a RAW): this frame was not measured."),
-        "flat_not_blank": QCoreApplication.translate("warnings", "The flat field chosen for this session looks like a photo with film: it was "
-                             "NOT used. Remove the roll and import it again with the right file."),
-        "flat_too_dark": QCoreApplication.translate("warnings", "The flat field of this session is very dark: the correction may be noisy."),
-        "flat_clipped": QCoreApplication.translate("warnings", "The flat field of this session is overexposed in places."),
-        "flat_small_lit_area": QCoreApplication.translate("warnings", "Less than half of the flat field is lit: is it really a flat field?"),
+        "frame_not_found": QCoreApplication.translate(
+            "warnings", "No frame found: the whole scan is used. You can straighten it by hand with "
+                        "Manual angle."),
+        "frame_cut": QCoreApplication.translate(
+            "warnings", "The crop seems to remove more than usual: check it."),
+        "frame_edge_uncertain": QCoreApplication.translate(
+            "warnings", "One edge of the frame is not clearly visible: check the crop."),
+        "frame_edges_not_visible": QCoreApplication.translate(
+            "warnings", "The film fills the whole picture: the frame edges are not visible."),
+        "frame_fixed_margin": QCoreApplication.translate(
+            "warnings", "Without visible edges, a small fixed margin is trimmed from each side."),
+        "frame_crop_rejected": QCoreApplication.translate(
+            "warnings", "Auto crop not applied: the frame found did not look right, so the whole scan is "
+                        "used. You can straighten it by hand with Manual angle."),
+        "frame_second_attempt": QCoreApplication.translate(
+            "warnings", "Auto crop uncertain: check that it is right."),
+        "auto_uncertain": QCoreApplication.translate(
+            "warnings", "The film base colour on this frame is estimated and may not be precise."),
+        "auto_not_found": QCoreApplication.translate(
+            "warnings", "No film base found on this frame: its colour could not be measured."),
+        "not_uniform": QCoreApplication.translate(
+            "warnings", "The film base is not even where its colour was measured."),
+        "too_dark": QCoreApplication.translate(
+            "warnings", "The film base looks very dark: was the scan underexposed?"),
+        "clipped": QCoreApplication.translate(
+            "warnings", "Part of the film base is overexposed: its colour may not be precise."),
+        "too_small": QCoreApplication.translate(
+            "warnings", "Too little film base to measure its colour well."),
+        "base_file_not_blank": QCoreApplication.translate(
+            "warnings", "The film base file looks like a real photo: check the file chosen at import."),
+        "roll_excluded:scan_underexposed": QCoreApplication.translate(
+            "warnings", "Not used for the Roll levels: this scan is too dark."),
+        "roll_excluded:brighter_than_base": QCoreApplication.translate(
+            "warnings", "Not used for the Roll levels: it is lighter than the film base, maybe it is not "
+                        "a frame."),
+        "roll_white_single_frame": QCoreApplication.translate(
+            "warnings", "The Roll levels come from one frame only."),
+        "roll_no_frames": QCoreApplication.translate(
+            "warnings", "No frame is suitable for the Roll levels: each frame uses its own levels."),
+        "roll_bad_axis": QCoreApplication.translate(
+            "warnings", "The Roll levels did not look reliable: each frame uses its own levels."),
+        "no_session_base": QCoreApplication.translate(
+            "warnings", "No film base for this session: this frame cannot be converted."),
+        "scan_missing": QCoreApplication.translate(
+            "warnings", "The scan file is missing: it may have been moved or deleted."),
+        "scan_unreadable": QCoreApplication.translate(
+            "warnings", "The scan file cannot be opened: it may be damaged or not a RAW file."),
+        "flat_not_blank": QCoreApplication.translate(
+            "warnings", "The flat field of this session looks like a photo, so it was not used. To fix "
+                        "it, remove the roll and import it again with the right file."),
+        "flat_too_dark": QCoreApplication.translate(
+            "warnings", "The flat field of this session is very dark: the correction may add noise."),
+        "flat_clipped": QCoreApplication.translate(
+            "warnings", "The flat field of this session is too bright in places: the correction may be "
+                        "off there."),
+        "flat_small_lit_area": QCoreApplication.translate(
+            "warnings", "Less than half of the flat field is lit: check that it is the right file."),
     }
-    return texts.get(code, code)
+    if code in texts:
+        return texts[code]
+    if INTERNAL_CODE.fullmatch(code):
+        return QCoreApplication.translate("warnings", "An unexpected problem occurred.")
+    return code
+
+
+# Avvisi sul colore della base: codici e dati restano separati; a schermo, se ce n'è
+# più di uno, diventano UNA riga sola (lo stesso problema non compare due volte con testi diversi)
+BASE_COLOUR_CODES = ("auto_uncertain", "not_uniform", "too_dark", "clipped", "too_small")
+
+
+def _base_reason(code: str) -> str:
+    return {
+        "auto_uncertain": QCoreApplication.translate("warnings", "estimated"),
+        "not_uniform": QCoreApplication.translate("warnings", "uneven base"),
+        "too_dark": QCoreApplication.translate("warnings", "very dark scan"),
+        "clipped": QCoreApplication.translate("warnings", "base overexposed in places"),
+        "too_small": QCoreApplication.translate("warnings", "little base visible"),
+    }[code]
+
+
+def warning_texts(codes) -> list[str]:
+    """I testi degli avvisi da mostrare, senza doppioni, nell'ordine dei codici: un solo avviso
+    sul colore della base resta col suo testo; due o più diventano un solo avviso con i motivi
+    in elenco puntato, uno per riga. Usata dai tre punti che mostrano gli avvisi (Sviluppo,
+    scheda del fotogramma, riepilogo)."""
+    codes = list(dict.fromkeys(codes))
+    base = [c for c in codes if c in BASE_COLOUR_CODES]
+    texts = []
+    for code in codes:
+        if code in BASE_COLOUR_CODES and len(base) > 1:
+            if code == base[0]:
+                texts.append("\n".join(
+                    [QCoreApplication.translate("warnings", "The Film base colour on this frame may not be precise:")]
+                    + ["• " + _base_reason(c) for c in base]))
+            continue
+        texts.append(warning_text(code))
+    return list(dict.fromkeys(texts))
 
 
 def changed_groups(settings: Settings, default: Settings) -> list[str]:
@@ -125,15 +207,163 @@ def roll_edits(catalog: Catalog, roll_id: int) -> dict[str, list[str]]:
     return edits
 
 
-def build_frame_menu(parent: QWidget, set_pick, open_in_develop) -> QMenu:
+JOB_PLATE_MS = 160  # entrata e uscita del riquadro della misura
+SIZE_SLIDER_WIDTHS = (48, 84)  # cursore Dimensione: minimo con poco posto, normale
+SIZE_LABEL_GAP = 6  # tra "Size" e il suo cursore
+JOB_PLATE_READY_MS = 2000  # "Roll ready." resta nel riquadro, poi esce
+JOB_PLATE_SLIDE = 8  # px di scorrimento verso l'alto entrando
+JOB_PLATE_MARGIN = 16  # dal bordo basso del provino
+
+
+class _SizeSlider(QSlider):
+    """Chiede la sua larghezza normale: si accorcia solo quando manca posto."""
+
+    def sizeHint(self) -> QSize:
+        return QSize(SIZE_SLIDER_WIDTHS[1], super().sizeHint().height())
+
+
+class JobPlate(QFrame):
+    """Il riquadro della misura in corso: scritta, barra e Annulla
+    fluttuano in basso al centro del provino, nello stile del pannellino della vista dello
+    Sviluppo (`#plate`). Compare solo durante una misura o una rimisura, con una breve
+    dissolvenza e scorrimento; non prende il focus. "Roll ready." resta nel riquadro 2 s, poi esce;
+    errori e pausa restano nella barra in alto. Le animazioni sono figlie del riquadro: muoiono con lui."""
+
+    def __init__(self, parent: QWidget) -> None:
+        super().__init__(parent)
+        self.setObjectName("plate")
+        self.setFocusPolicy(Qt.NoFocus)
+        row = QHBoxLayout(self)
+        row.setSpacing(12)
+        self.label = QLabel()
+        self.label.setObjectName("muted")
+        self.bar = QProgressBar()
+        self.bar.setObjectName("jobProgress")
+        self.bar.setTextVisible(False)
+        self.bar.setFixedSize(140, 6)
+        self.cancel = QPushButton(QCoreApplication.translate("LibraryPage", "Cancel"))
+        for widget in (self.label, self.bar, self.cancel):
+            row.addWidget(widget, 0, Qt.AlignVCenter)
+        self.effect = QGraphicsOpacityEffect(self)
+        self.effect.setOpacity(1.0)
+        self.setGraphicsEffect(self.effect)
+        self.animation = QVariantAnimation(self)
+        self.animation.setDuration(JOB_PLATE_MS)
+        self.animation.setEasingCurve(QEasingCurve.OutCubic)
+        self.animation.valueChanged.connect(self._step)
+        self.animation.finished.connect(self._finished)
+        self.showing = False
+        self.lift = 0.0  # px sotto la posizione finale (durante l'entrata e l'uscita)
+        self.ready_timer = QTimer(self, singleShot=True, interval=JOB_PLATE_READY_MS)
+        self.ready_timer.timeout.connect(lambda: self.appear(False))
+        parent.installEventFilter(self)
+        self.hide()
+
+    def eventFilter(self, obj, event) -> bool:
+        if obj is self.parentWidget() and event.type() == QEvent.Resize:
+            self.place(self.lift)
+        return False
+
+    def place(self, lift: float = 0.0) -> None:
+        self.adjustSize()
+        parent = self.parentWidget()
+        self.move((parent.width() - self.width()) // 2,
+                  parent.height() - self.height() - JOB_PLATE_MARGIN + round(lift))
+        self.raise_()
+
+    def set_progress(self, text: str, done: int, total: int) -> None:
+        self.ready_timer.stop()
+        self.layout().setContentsMargins(14, 6, 8, 6)
+        self.bar.show()
+        self.cancel.show()
+        self.label.setText(text)
+        self.bar.setRange(0, max(total, 1))
+        self.bar.setValue(done)
+        if self.isVisible():
+            self.place(self.lift)  # la scritta cambia larghezza: resta al centro
+
+    def finish(self, text: str) -> None:
+        """Misura riuscita: la scritta al posto di barra e Annulla, poi il riquadro esce da solo."""
+        self.bar.hide()
+        self.cancel.hide()
+        self.layout().setContentsMargins(14, 6, 14, 6)  # senza Annulla: scritta al centro
+        self.label.setText(text)
+        if self.isVisible():
+            self.place(self.lift)
+        self.appear(True)
+        self.ready_timer.start()
+
+    def appear(self, on: bool) -> None:
+        """Entra (on) o esce; un cambio a metà riparte dal punto raggiunto. Finché è a schermo
+        il provino tiene in fondo uno spazio vuoto alto quanto lui."""
+        if not on:
+            self.ready_timer.stop()
+        if on == self.showing:
+            return
+        self.showing = on
+        if on:
+            self.adjustSize()
+            self.parentWidget().set_bottom_room(self.height() + 2 * JOB_PLATE_MARGIN)
+        start = self.animation.currentValue() if self.animation.state() == QAbstractAnimation.Running else None
+        self.animation.stop()
+        if not motion.allowed():
+            self._step(1.0 if on else 0.0)
+            self._finished()
+            return
+        if on and not self.isVisible():
+            start = 0.0
+            self.show()
+        self.animation.setStartValue(float(start if start is not None else (0.0 if on else 1.0)))
+        self.animation.setEndValue(1.0 if on else 0.0)
+        self.animation.start()
+
+    def _step(self, value) -> None:
+        value = float(value)
+        self.effect.setOpacity(value)
+        self.lift = (1.0 - value) * JOB_PLATE_SLIDE
+        self.place(self.lift)
+
+    def _finished(self) -> None:
+        if self.showing:
+            self.show()
+            self._step(1.0)
+        else:
+            self.hide()
+            self.parentWidget().set_bottom_room(0)
+
+
+def widget_shortcut(key, widget: QWidget, slot) -> QShortcut:
+    """Una scorciatoia valida solo con il focus su `widget`. Il contesto si imposta a parte: in
+    PySide6 `context=` nel costruttore viene ignorato e la scorciatoia varrebbe per tutta la
+    finestra (Canc sul provino toglierebbe il rullino)."""
+    shortcut = QShortcut(key, widget)
+    shortcut.setContext(Qt.WidgetShortcut)
+    shortcut.activated.connect(slot)
+    return shortcut
+
+
+def remove_frames_text(count: int) -> str:
+    """La voce che toglie i fotogrammi dice sempre cosa toglie."""
+    if count == 1:
+        return QCoreApplication.translate("FrameMenu", "Remove Frame from Catalog…")
+    return QCoreApplication.translate("FrameMenu", "Remove {0} Frames from Catalog…").format(count)
+
+
+def build_frame_menu(parent: QWidget, set_pick, open_in_develop, remove=None, count: int = 1,
+                     can_remove: bool = True) -> QMenu:
     """Il menu del tasto destro su un fotogramma o su una selezione, uguale in tutta l'app
-    (provino della Libreria, striscia dello Sviluppo): P, X, U e Apri in Sviluppo."""
+    (provino della Libreria, striscia dello Sviluppo): P, X, U, Apri in Sviluppo e Togli
+    (spento durante la misura del rullino)."""
     menu = QMenu(parent)
     menu.addAction(QCoreApplication.translate("FrameMenu", "Pick"), lambda: set_pick(PICK)).setShortcut(QKeySequence("P"))
     menu.addAction(QCoreApplication.translate("FrameMenu", "Reject"), lambda: set_pick(REJECT)).setShortcut(QKeySequence("X"))
     menu.addAction(QCoreApplication.translate("FrameMenu", "Unflag"), lambda: set_pick(UNFLAGGED)).setShortcut(QKeySequence("U"))
     menu.addSeparator()
     menu.addAction(QCoreApplication.translate("FrameMenu", "Open in Develop"), open_in_develop).setShortcut(QKeySequence("D"))
+    if remove is not None:
+        menu.addSeparator()
+        action = menu.addAction(remove_frames_text(count), lambda: remove())  # mai False da triggered
+        action.setEnabled(can_remove)
     return menu
 
 
@@ -239,12 +469,14 @@ class KeyButton(QPushButton):
         return QSize(hint.width() + 30, hint.height())
 
     def minimumSizeHint(self) -> QSize:
-        # i tre P / X / U stanno su una riga anche col pannello al minimo (260 px)
-        return QSize(self.fontMetrics().horizontalAdvance(self.text()) + 46, super().minimumSizeHint().height())
+        # i tre P / X / U stanno su una riga anche col pannello al minimo (260 px); compatti (schermo
+        # stretto) senza il riquadrino del tasto, che resta nel suggerimento
+        pad = 12 if self.property("compact") is True else 46
+        return QSize(self.fontMetrics().horizontalAdvance(self.text()) + pad, super().minimumSizeHint().height())
 
     def paintEvent(self, event) -> None:
         super().paintEvent(event)
-        if not self.colors:
+        if not self.colors or self.property("compact") is True:
             return
         c = self.colors
         if not self.isEnabled():
@@ -395,6 +627,7 @@ class LibraryPage(QWidget):
     jobStatus = Signal(int, str)
     jobFinished = Signal(int)
     rollRemoved = Signal(int)
+    framesRemoved = Signal(int, list)  # rullino, fotogrammi tolti
     rollRenamed = Signal(int)
     rollShown = Signal(int)  # rullino mostrato (il menu "Roll" della testata lo segue)
 
@@ -480,8 +713,8 @@ class LibraryPage(QWidget):
         self.roll_list.setItemDelegate(self.roll_delegate)
         self.roll_list.setContextMenuPolicy(Qt.CustomContextMenu)
         self.roll_list.customContextMenuRequested.connect(self._roll_menu)
-        QShortcut(QKeySequence.Delete, self.roll_list, self.remove_current_roll, context=Qt.WidgetShortcut)
-        QShortcut(QKeySequence(Qt.Key_F2), self.roll_list, self.rename_current_roll, context=Qt.WidgetShortcut)
+        widget_shortcut(QKeySequence.Delete, self.roll_list, lambda: self.remove_current_roll())
+        widget_shortcut(QKeySequence(Qt.Key_F2), self.roll_list, lambda: self.rename_current_roll())
         self.roll_list.setVerticalScrollMode(QListWidget.ScrollPerPixel)
         col.addWidget(self.roll_list)  # alta quanto le buste (reload_rolls): il riepilogo subito sotto
         col.addWidget(card_title(self.tr("Summary")))
@@ -550,31 +783,41 @@ class LibraryPage(QWidget):
         line = left_line
         line.addWidget(seg)
 
+        # Nella barra solo i messaggi a lavoro finito (pronto, errori); durante la misura scritta,
+        # barra e Annulla stanno nel riquadro fluttuante (`job_plate`, creato con il provino)
         self.progress_label = QLabel()
         self.progress_label.setObjectName("muted")
-        self.progress = QProgressBar()
-        self.progress.setObjectName("jobProgress")
-        self.progress.setTextVisible(False)
-        self.progress.setFixedSize(140, 6)
-        self.cancel_button = QPushButton(self.tr("Cancel"))
-        self.cancel_button.setToolTip(self.tr("Stop the import: the roll is removed from the catalog"))
-        self.cancel_button.clicked.connect(lambda: self.abort_import())
-        for widget in (self.progress_label, self.progress, self.cancel_button):
-            line.addWidget(widget)
+        line.addWidget(self.progress_label)
         line.addStretch(1)
         line = right_line
         line.addStretch(1)
-        size = ElidedLabel(self.tr("Size"))  # con poco posto si accorcia e sparisce
-        size.setObjectName("muted")
-        self.size_slider = QSlider(Qt.Horizontal)
+        # "Re-measure" a sinistra di Dimensione: la stessa voce del tasto destro sul rullino.
+        # Solo icona (come ? e l'ingranaggio della testata): con il testo la finestra minima
+        # cresceva di circa 100 px; nome per i lettori di schermo e suggerimento
+        self.remeasure_button = QToolButton()
+        self.remeasure_button.setObjectName("iconButton")
+        self.remeasure_button.setFixedSize(30, 30)
+        self.remeasure_button.setAccessibleName(self.tr("Re-measure the roll"))
+        self.remeasure_button.clicked.connect(lambda: self.remeasure_roll(self.roll_id))
+        line.addWidget(self.remeasure_button)
+        self._update_remeasure()
+        # "Size" sempre intera: con poco posto si accorcia il cursore, da SIZE_SLIDER_WIDTHS[1]
+        # fino a SIZE_SLIDER_WIDTHS[0]; scritta e cursore più vicini
+        self.size_label = QLabel(self.tr("Size"))
+        self.size_label.setObjectName("muted")
+        self.size_slider = _SizeSlider(Qt.Horizontal)
         # Percentuale della larghezza: 100 = le strisce da 6 la riempiono
         self.size_slider.setRange(MIN_ZOOM, MAX_ZOOM)
         self.size_slider.setSingleStep(ZOOM_STEP)
         self.size_slider.setValue(MAX_ZOOM)
-        self.size_slider.setFixedWidth(84)
+        self.size_slider.setMinimumWidth(SIZE_SLIDER_WIDTHS[0])
+        self.size_slider.setMaximumWidth(SIZE_SLIDER_WIDTHS[1])
         self.size_slider.setAccessibleName(self.tr("Thumbnail size"))
-        line.addWidget(size)
-        line.addWidget(self.size_slider)
+        pair = QHBoxLayout()
+        pair.setSpacing(SIZE_LABEL_GAP)
+        pair.addWidget(self.size_label)
+        pair.addWidget(self.size_slider)
+        line.addLayout(pair)
         col.addWidget(bar)
 
         self.sheet = ContactSheet()
@@ -584,6 +827,8 @@ class LibraryPage(QWidget):
         self.sheet.itemDoubleClicked.connect(lambda _item: self.open_in_develop())
         self.sheet.setContextMenuPolicy(Qt.CustomContextMenu)
         self.sheet.customContextMenuRequested.connect(self._frame_menu)
+        # Canc sul provino toglie i fotogrammi; sull'elenco dei rullini resta "togli il rullino"
+        widget_shortcut(QKeySequence.Delete, self.sheet, lambda: self.remove_frames())
         self.size_slider.valueChanged.connect(self.sheet.set_zoom)
         self.empty = QLabel(self.tr("No rolls yet.\nImport the scans of a roll to see its contact sheet."))
         self.empty.setObjectName("placeholder")
@@ -615,6 +860,10 @@ class LibraryPage(QWidget):
         self.center_stack.addWidget(table)
         self.sheet_page = table
         col.addWidget(self.center_stack, 1)
+        self.job_plate = JobPlate(self.sheet)  # dentro il provino (non sopra il bordo del foglio)
+        self.progress, self.cancel_button = self.job_plate.bar, self.job_plate.cancel
+        self.cancel_button.setToolTip(self.tr("Stop the import: the roll is removed from the catalog"))
+        self.cancel_button.clicked.connect(lambda: self.abort_import())
         self._show_progress(None)
         return center
 
@@ -635,10 +884,13 @@ class LibraryPage(QWidget):
         col.setSpacing(8)
         self.detail_title = QLabel()
         self.detail_title.setObjectName("frameTitle")
+        self.detail_title.setWordWrap(True)  # "Nessun fotogramma selezionato" allargava il pannello
         col.addWidget(self.detail_title)
-        self.d_sub = QLabel()  # "nome.CR3 · SESSION" (sotto il titolo)
+        # "nome.CR3 · SESSION" (sotto il titolo). Accorciato con "…" e intero nel suggerimento:
+        # un nome lungo senza spazi allargherebbe il pannello e, sugli schermi stretti, la
+        # finestra oltre lo schermo
+        self.d_sub = ElidedLabel()
         self.d_sub.setObjectName("paperHead")
-        self.d_sub.setTextInteractionFlags(Qt.TextSelectableByMouse)
         col.addWidget(self.d_sub)
         self.detail_image = FrameImage()
         self.detail_image.setToolTip(self.tr("Drag the left edge of this panel to enlarge the preview."))
@@ -691,10 +943,23 @@ class LibraryPage(QWidget):
         col.addStretch(1)
         return panel
 
+    def set_compact(self, on: bool) -> None:
+        """Schermo stretto: P / X / U e "Open in Develop" senza il riquadrino del tasto,
+        così il pannello del fotogramma ci sta anche in italiano accanto ai filtri."""
+        for button in (self.pick_button, self.reject_button, self.unflag_button, self.develop_button):
+            if (button.property("compact") is True) != on:
+                _repolish_flag(button, "compact", on)
+                button.updateGeometry()
+
     # ------------------------------------------------------------------ tema
 
     def set_colors(self, colors: dict[str, str]) -> None:
         self.colors = colors
+        icon = svg_icon("remeasure", colors["text2"])
+        off = svg_icon("remeasure", colors["text3"])  # spento: si vede che non si può usare
+        for ratio in (1, 2):
+            icon.addPixmap(off.pixmap(QSize(16, 16), ratio), QIcon.Disabled)
+        self.remeasure_button.setIcon(icon)
         self.sheet.set_colors(colors)
         self.roll_delegate.colors = colors
         self.roll_list.viewport().update()
@@ -733,6 +998,7 @@ class LibraryPage(QWidget):
         self.roll_list.setFixedHeight(max(1, min(len(rolls), 6)) * ENVELOPE_HEIGHT + 4)
         if not rolls:
             self.roll_id = None
+            self._update_remeasure()
             self.frames, self.infos = {}, {}
             self.sheet.blockSignals(True)
             self.sheet.clear()
@@ -764,6 +1030,7 @@ class LibraryPage(QWidget):
         keep = self.current_name() if roll_id == self.roll_id else None
         self.roll_id = roll_id
         self.rollShown.emit(roll_id)
+        self._update_remeasure()
         self.center_stack.setCurrentWidget(self.sheet_page)
         self.frames = {f.name: f for f in self.catalog.frames(roll_id)}
         store = self.catalog.thumbnails
@@ -901,8 +1168,9 @@ class LibraryPage(QWidget):
         margins = line.contentsMargins()
         room = self.libbar.width() - margins.left() - margins.right() - 2 * line.spacing() - self._menu_room()
         others = sum(w.sizeHint().width() + left.layout().spacing()
-                     for w in (self.progress_label, self.progress, self.cancel_button) if not w.isHidden())
-        right_need = self.size_slider.width() + right.layout().spacing()
+                     for w in (self.progress_label,) if not w.isHidden())
+        right_need = (self.remeasure_button.width() + right.layout().spacing() + self.size_label.sizeHint().width()
+                      + SIZE_LABEL_GAP + self.size_slider.minimumWidth())
 
         def left_need() -> int:
             return sum(b.minimumWidth() for b in buttons) + 2 * (len(buttons) - 1) + 4
@@ -980,7 +1248,7 @@ class LibraryPage(QWidget):
         self.sum_sessions.setText(str(len(data["sessions"])))
         info = self.catalog.thumbnails.roll_info(self.roll_id)
         self.sum_levels.setText(f"{info.used} / {info.frames}" if info else "–")
-        warnings = [warning_text(w) for w in info.warnings] if info else []
+        warnings = warning_texts(info.warnings) if info else []
         self.sum_levels.setToolTip("\n".join(warnings) or self.tr(
             "Frames used to set common black and white points for the whole roll."))
 
@@ -1046,7 +1314,7 @@ class LibraryPage(QWidget):
             else:
                 self.d_lights.setText("–")
             self.d_levels.setText(self.tr("used") if info.in_analysis else self.tr("not used"))
-            warnings += [warning_text(w) for w in info.warnings]
+            warnings += warning_texts(info.warnings)
             if info.error:
                 warnings.append(self.tr("No thumbnail: {0}").format(warning_text(info.error)))
         text = "\n".join(f"!  {w}" for w in warnings)  # ⚠ non c'è in IBM Plex
@@ -1055,7 +1323,7 @@ class LibraryPage(QWidget):
         title = self.tr("Warnings on {0}").format(item.data(ROLE_LABEL))  # fuori dall'f-string: lupdate non la legge
         self.d_warnings.setText(
             f"<b style='color:{warn}'>! {html.escape(title)}</b><br>"
-            + "<br>".join(html.escape(w) for w in warnings))
+            + "<br>".join(html.escape(w).replace("\n", "<br>") for w in warnings))
         pending = self._has_warnings(name)
         # Avvisi già presi visione: riquadro chiuso in un "!" grigio (testi al passaggio del mouse)
         seen = bool(warnings) and not pending
@@ -1146,8 +1414,25 @@ class LibraryPage(QWidget):
         """Le voci del tasto destro sul rullino corrente (separate dall'apertura: i test)."""
         menu = QMenu(self)
         menu.addAction(self.tr("Rename…"), lambda: self.rename_current_roll()).setShortcut(QKeySequence(Qt.Key_F2))
+        roll_id = self.roll_list.currentItem().data(Qt.UserRole) if self.roll_list.currentItem() else None
+        action = menu.addAction(self.tr("Re-measure the roll"), lambda: self.remeasure_roll(roll_id))
+        action.setEnabled(roll_id is not None and self.job is None)
         menu.addAction(self.tr("Remove Roll from Catalog…"), lambda: self.remove_current_roll())  # mai False da triggered
         return menu
+
+    def remeasure_roll(self, roll_id: int | None) -> bool:
+        """Rimisura il rullino (livelli comuni, fotogrammi trovati, miniature) con i fotogrammi che
+        ha ora: dopo aver tolto fotogrammi importati per errore, o dallo Sviluppo con
+        misure vecchie. Un rullino alla volta; Annulla non toglie il rullino."""
+        if self.catalog is None or roll_id is None:
+            return False
+        if self.job is not None:
+            if self.job.roll_id != roll_id:
+                QMessageBox.information(self, self.tr("Re-measure the roll"), self.tr(
+                    "Another roll is being measured. Try again when it is ready."))
+            return False
+        self.start_job(roll_id, remeasure=True)
+        return self.job is not None
 
     def rename_current_roll(self, name: str | None = None) -> bool:
         """Rinomina il rullino (tasto destro, F2): solo il nome nel catalogo, mai i file.
@@ -1181,7 +1466,8 @@ class LibraryPage(QWidget):
 
     def frame_menu(self) -> QMenu:
         """Le voci del tasto destro sui fotogrammi selezionati (separate dall'apertura: i test)."""
-        return build_frame_menu(self, self.set_pick, self.open_in_develop)
+        return build_frame_menu(self, self.set_pick, self.open_in_develop, self.remove_frames,
+                                len(self.selected_names()), self.can_remove_frames(self.roll_id))
 
     def refresh_frames(self) -> None:
         """Rilegge fotogrammi, informazioni e miniature (tornando dallo Sviluppo: P/X e
@@ -1218,6 +1504,64 @@ class LibraryPage(QWidget):
         self._show_progress(None)
         self.rollRemoved.emit(roll_id)
         return True
+
+    def can_remove_frames(self, roll_id: int | None) -> bool:
+        """Spento durante la misura o la rimisura di quel rullino (come la rotazione)."""
+        return (self.catalog is not None and roll_id is not None
+                and not (self.job is not None and self.job.roll_id == roll_id))
+
+    def remove_frames(self, roll_id: int | None = None, names: list[str] | None = None,
+                      confirm: bool = True) -> bool:
+        """Toglie dal catalogo i fotogrammi scelti (tasto destro, Canc sul provino, menu
+        File, striscia dello Sviluppo); di partenza la selezione del provino. Ogni fotogramma si
+        toglie da solo; il resto del rullino e i suoi livelli non cambiano. Tutti i fotogrammi
+        rimasti = si toglie il rullino, con la conferma del rullino (mai un rullino vuoto).
+        Le scansioni non si toccano mai."""
+        roll_id = self.roll_id if roll_id is None else roll_id
+        if names is None:
+            names = self.selected_names() if roll_id == self.roll_id else []
+        if not names or not self.can_remove_frames(roll_id):
+            return False
+        frames = {f.name: f for f in self.catalog.frames(roll_id)}
+        names = [n for n in dict.fromkeys(names) if n in frames]
+        if not names:
+            return False
+        if len(names) == len(frames):
+            return self.remove_roll(roll_id, confirm)
+        if confirm and not self._confirm_remove_frames(names):
+            return False
+        order = list(frames)
+        first = order.index(names[0])
+        after = [n for n in order[first:] if n not in names] + [n for n in reversed(order[:first]) if n not in names]
+        current = self.current_name()
+        self.catalog.remove_frames(roll_id, names)
+        self.reload_rolls(self.roll_id)  # la busta conta i fotogrammi rimasti; il provino si rifà
+        if roll_id == self.roll_id:  # resta il corrente, o il vicino del primo tolto
+            self.select_frame(roll_id, current if current not in names else after[0])
+        self.framesRemoved.emit(roll_id, names)
+        return True
+
+    def _confirm_remove_frames(self, names: list[str]) -> bool:
+        if len(names) == 1:
+            title = self.tr("Remove Frame")
+            question = self.tr("Remove the frame “{0}” from the catalog?").format(names[0])
+            note = self.tr("The roll levels were also measured on this frame and stay as they are. "
+                           "If it was imported by mistake and should not count, use “Re-measure the "
+                           "roll” after removing it.")
+        else:
+            title = self.tr("Remove Frames")
+            question = self.tr("Remove {0} frames from the catalog?").format(len(names))
+            note = self.tr("The roll levels were also measured on these frames and stay as they are. "
+                           "If they were imported by mistake and should not count, use “Re-measure "
+                           "the roll” after removing them.")
+        box = QMessageBox(QMessageBox.Question, title, question, QMessageBox.NoButton, self)
+        box.setInformativeText(self.tr("Their picks, settings and thumbnails are deleted. "
+                                       "Your scans are not touched.") + "\n\n" + note)
+        remove = box.addButton(self.tr("Remove"), QMessageBox.DestructiveRole)
+        box.addButton(QMessageBox.Cancel)
+        box.setDefaultButton(QMessageBox.Cancel)  # Invio non toglie nulla per sbaglio
+        box.exec()
+        return box.clickedButton() is remove
 
     def move(self, step: int) -> None:
         """Fotogramma precedente / successivo tra quelli visibili."""
@@ -1262,14 +1606,34 @@ class LibraryPage(QWidget):
                 and self._incomplete(roll_id)):
             self.start_job(roll_id, resuming=True)
 
-    def _show_progress(self, text: str | None, done: int = 0, total: int = 0) -> None:
+    def _show_progress(self, text: str | None, done: int = 0, total: int = 0, ready: bool = False) -> None:
+        """Avanzamento e "Roll ready." (`ready`) nel riquadro fluttuante; errori, pausa e gli altri
+        messaggi finali nella barra in alto, dove restano visibili."""
         running = self.job is not None
-        self.progress_label.setText(text or "")
-        self.progress_label.setVisible(bool(text))
-        self.progress.setVisible(running)
-        self.progress.setRange(0, max(total, 1))
-        self.progress.setValue(done)
-        self.cancel_button.setVisible(running)
+        if running:
+            self.job_plate.set_progress(text or "", done, total)
+        elif ready:
+            self.job_plate.finish(text or "")
+        in_plate = running or ready
+        self.progress_label.setText("" if in_plate else text or "")
+        self.progress_label.setVisible(bool(text) and not in_plate)
+        if not ready:
+            self.job_plate.appear(running)
+        self._update_remeasure()
+
+    def _update_remeasure(self) -> None:
+        """Spento senza rullino mostrato o con una misura in corso (un rullino alla volta, come
+        la voce del tasto destro); il suggerimento dice cosa fa e, da spento, perché."""
+        what = self.tr("Measure the roll again with the frames it has now: roll levels, frames found "
+                       "and thumbnails. Picks, rotations and settings stay.")
+        if self.roll_id is None:
+            why = self.tr("Select a roll first.")
+        elif self.job is not None:
+            why = self.tr("A roll is being measured: wait until it is ready.")
+        else:
+            why = ""
+        self.remeasure_button.setEnabled(not why)
+        self.remeasure_button.setToolTip(f"{what}\n\n{why}" if why else what)
 
     def start_job(self, roll_id: int | None, resuming: bool = False, remeasure: bool = False) -> None:
         """Misura il rullino e fa le miniature in background. `remeasure` (dallo Sviluppo,
@@ -1324,7 +1688,7 @@ class LibraryPage(QWidget):
             self._resume_failed.add(job.roll_id)
         if job.roll_id == self.roll_id:
             self.show_roll(job.roll_id)
-        self._show_progress(text)
+        self._show_progress(text, ready=not failed)
         if self.roll_id is not None and self.roll_id != job.roll_id:
             self._resume_if_needed(self.roll_id)  # es. un secondo rullino importato nel frattempo
 

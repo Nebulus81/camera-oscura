@@ -6,6 +6,11 @@ from __future__ import annotations
 from PySide6.QtCore import QSettings
 
 
+def preferences() -> QSettings:
+    """Preferenze dell'app (tema...): file INI in AppData, leggibile a mano."""
+    return QSettings(QSettings.IniFormat, QSettings.UserScope, "CameraOscura", "CameraOscura")
+
+
 def pref_bool(prefs: QSettings, key: str, default: bool) -> bool:
     """Sì solo con True / "true", no solo con False / "false" (come li scrive QSettings);
     qualunque altro valore (mancante, vecchio, rovinato) = quello di partenza."""

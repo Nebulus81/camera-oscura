@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "notes": "Cornice pellicola dei JPEG. Margini come frazione del lato lungo della FOTO (la foto non si ridimensiona mai: e' la cornice che si allarga): holes_side = nero tra fori e foto, ends = nero verso le estremita' della striscia. edge = bordo nero sottile fuori dai fori, come frazione della larghezza di una colonna di fori. Testo: colore delle scritte stampate sul bordo della pellicola vera (mediana misurata su una cornice fotografata), altezza come frazione della larghezza di una colonna di fori. I margini valgono per tutte le cornici (anche quelle dell'utente); bordo stretto ai fori e testo solo per la cornice incorporata, con lo stesso spazio del testo anche sul lato opposto.",
   "margins": {"holes_side": 0.03, "ends": 0.015, "edge": 0.12},
   "text": {"color": [173, 126, 50], "height_vs_hole": 0.38, "max_chars": 40},
@@ -10,5 +10,10 @@
     {"id": "chakra_petch", "name": "Chakra Petch Bold", "file": "ChakraPetch-Bold.ttf", "axes": {}},
     {"id": "oxanium", "name": "Oxanium Bold", "file": "Oxanium[wght].ttf", "axes": {"Weight": 700}}
   ],
-  "default_font": "archivo"
+  "default_font": "archivo",
+  "formats_note": "Built-in frame by the photo's proportions (long side / short side): near one of strip_135.aspects (3:2 for 35 mm, 65/24 for XPan, within aspect_tolerance) a 135 strip with sprocket holes, lengthened by whole hole pitches; any other proportion the medium format variant without holes (120 style): black border, medium_format.side on the two long sides and medium_format.ends at the ends, as fractions of the square root of the photo's area (same border for a square and a panoramic of equal area). Photos longer than max_aspect : 1 or with a side under min_photo_side pixels get no frame (error).",
+  "strip_135": {"aspects": [1.5, 2.7083], "aspect_tolerance": 0.055},
+  "medium_format": {"side": 0.045, "ends": 0.03},
+  "max_aspect": 4.0,
+  "min_photo_side": 16
 }

@@ -310,6 +310,10 @@ class ContactSheet(QListWidget):
     finestra più larga strisce e foto crescono, sempre 6 per striscia); l'ultima anche
     incompleta. Il cursore Dimensione (`zoom`, %) le stringe al centro, mai oltre la larghezza."""
 
+    # di classe: Qt chiama updateGeometries già nel costruttore
+    bottom_room = 0  # spazio vuoto dopo l'ultima striscia (sotto il riquadro della misura)
+    _keep = 0  # posizione di scorrimento da non perdere quando lo spazio si riduce
+
     zoomRequested = Signal(int)  # Ctrl + rotellina: +1 / -1 a ogni scatto
 
     def keyPressEvent(self, event) -> None:
@@ -363,6 +367,30 @@ class ContactSheet(QListWidget):
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.setAccessibleName(self.tr("Contact sheet"))
         self.zoom = MAX_ZOOM
+
+    def set_bottom_room(self, px: int) -> None:
+        """Spazio vuoto in fondo al CONTENUTO mentre il riquadro della misura è visibile: in mezzo
+        al rullino il riquadro fluttua sopra le foto; arrivati in fondo l'ultima striscia sale
+        sopra di lui e si clicca intera."""
+        if px != self.bottom_room:
+            self._keep = self.verticalScrollBar().value()
+            self.bottom_room = px
+            self.updateGeometries()
+
+    def updateGeometries(self) -> None:
+        """Qt calcola l'altezza scorrevole dalle celle; qui si aggiunge `bottom_room` in fondo.
+        Ridotto lo spazio con la vista già lì sotto, la vista resta dov'è (niente salto) finché
+        l'utente non risale: solo allora lo spazio in più se ne va."""
+        bar = self.verticalScrollBar()
+        value = bar.value()
+        super().updateGeometries()
+        keep = max(0, min(value, self._keep) - bar.maximum())
+        if not keep:
+            self._keep = 0
+        extra = max(self.bottom_room, keep)
+        if extra:
+            bar.setRange(0, bar.maximum() + extra)
+            bar.setValue(value)
 
     def set_zoom(self, percent: int) -> None:
         self.zoom = max(MIN_ZOOM, min(MAX_ZOOM, int(percent)))

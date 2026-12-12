@@ -143,8 +143,14 @@
         <translation>Usare {0} per tutto il rullino? Usa il profilo della pellicola che hai usato davvero: uno diverso dà colori sbagliati. Le anteprime e le miniature vengono rifatte.</translation>
     </message>
     <message>
-        <source>The saved settings of this frame cannot be read ({0}: {1}). The preview uses the default settings; nothing has been changed.</source>
-        <translation>Le impostazioni salvate di questo fotogramma non si possono leggere ({0}: {1}). L&apos;anteprima usa le impostazioni iniziali; non è stato cambiato nulla.</translation>
+        <source>The saved settings of this frame cannot be read. The preview uses the default settings; nothing has been changed.</source>
+        <translation>Le impostazioni salvate di questo fotogramma non si possono leggere. L&apos;anteprima usa quelle di partenza; non è stato cambiato nulla.</translation>
+    </message>
+    <message>
+        <source>The roll cannot be read:
+{0}</source>
+        <translation>Il rullino non si può leggere:
+{0}</translation>
     </message>
     <message>
         <source>From blank film {0}</source>
@@ -165,6 +171,10 @@
     <message>
         <source>found</source>
         <translation>trovato</translation>
+    </message>
+    <message>
+        <source>not applied</source>
+        <translation>non applicato</translation>
     </message>
     <message>
         <source>not found</source>
@@ -225,12 +235,6 @@ Move it back, or remove the roll and import it again. The other frames of the ro
 {0}
 
 Rimettila al suo posto, oppure togli il rullino e importalo di nuovo. Gli altri fotogrammi del rullino funzionano come sempre.</translation>
-    </message>
-    <message>
-        <source>The roll cannot be read ({0}):
-{1}</source>
-        <translation>Il rullino non si può leggere ({0}):
-{1}</translation>
     </message>
     <message>
         <source>The measurements of this roll are missing or from an older version of Camera Oscura.
@@ -330,16 +334,16 @@ Rimisura il rullino per svilupparlo: scelti, scartati e rotazioni restano.</tran
         <translation>Profilo di resa</translation>
     </message>
     <message>
-        <source>How the tones are drawn, embedded in the DNG as a profile (changeable in Lightroom). Neutral keeps the conversion as it is; Standard and Vivid arrive in version 0.2.</source>
-        <translation>Come vengono resi i toni, incorporato nel DNG come profilo (si può cambiare in Lightroom). Neutro lascia la conversione com&apos;è; Standard e Vivido arrivano nella versione 0.2.</translation>
-    </message>
-    <message>
-        <source>Arrives in version 0.2</source>
-        <translation>Arriva nella versione 0.2</translation>
+        <source>How the tones are drawn, embedded in the DNG as a profile (changeable in Lightroom). Neutral keeps the conversion as it is; Standard and Vivid will arrive in a later version.</source>
+        <translation>Come vengono resi i toni, incorporato nel DNG come profilo (si può cambiare in Lightroom). Neutro lascia la conversione com&apos;è; Standard e Vivido arriveranno in una prossima versione.</translation>
     </message>
     <message>
         <source>Neutral rendering (default)</source>
         <translation>Resa neutra (predefinita)</translation>
+    </message>
+    <message>
+        <source>Arrives in a later version</source>
+        <translation>Arriverà in una prossima versione</translation>
     </message>
     <message>
         <source>Film base</source>
@@ -364,6 +368,10 @@ Rimisura il rullino per svilupparlo: scelti, scartati e rotazioni restano.</tran
     <message>
         <source>Rotate right (Ctrl+])</source>
         <translation>Ruota a destra (Ctrl+])</translation>
+    </message>
+    <message>
+        <source>Edge text reads backwards? Use Flip.</source>
+        <translation>Le scritte del bordo si leggono al contrario? Usa Rifletti.</translation>
     </message>
     <message>
         <source>White balance</source>
@@ -539,6 +547,10 @@ Rimisura il rullino per svilupparlo: scelti, scartati e rotazioni restano.</tran
     <message>
         <source>no file chosen</source>
         <translation>nessun file scelto</translation>
+    </message>
+    <message>
+        <source>Your border has a different shape from some of these photos (for example square or panoramic): it stays as it is, with more black around those photos.</source>
+        <translation>La tua cornice ha una forma diversa da alcune di queste foto (per esempio quadrate o panoramiche): resta com&apos;è, con più nero attorno a quelle foto.</translation>
     </message>
     <message>
         <source>e.g. {0}</source>
@@ -879,6 +891,14 @@ Rimisura il rullino per svilupparlo: scelti, scartati e rotazioni restano.</tran
 <context>
     <name>FrameMenu</name>
     <message>
+        <source>Remove Frame from Catalog…</source>
+        <translation>Togli il fotogramma dal catalogo…</translation>
+    </message>
+    <message>
+        <source>Remove {0} Frames from Catalog…</source>
+        <translation>Togli {0} fotogrammi dal catalogo…</translation>
+    </message>
+    <message>
         <source>Pick</source>
         <translation>Scegli</translation>
     </message>
@@ -919,6 +939,10 @@ Rimisura il rullino per svilupparlo: scelti, scartati e rotazioni restano.</tran
     <message>
         <source>Scans</source>
         <translation>Scansioni</translation>
+    </message>
+    <message>
+        <source>One roll = one film, developed together and scanned with the same light. Different films or scans: import them as separate rolls (or sessions).</source>
+        <translation>Un rullino = una pellicola, sviluppata insieme e scansionata con la stessa luce. Pellicole o scansioni diverse: importale come rullini (o sessioni) separati.</translation>
     </message>
     <message>
         <source>Choose the folder with the scans</source>
@@ -1117,7 +1141,7 @@ Rimisura il rullino per svilupparlo: scelti, scartati e rotazioni restano.</tran
     </message>
     <message>
         <source>Size</source>
-        <translation>Dimensione</translation>
+        <translation>Miniature</translation>
     </message>
     <message>
         <source>Thumbnail size</source>
@@ -1274,8 +1298,16 @@ Importa le scansioni di un rullino per vederne il provino.</translation>
         <translation>Rinomina…</translation>
     </message>
     <message>
+        <source>Re-measure the roll</source>
+        <translation>Rimisura il rullino</translation>
+    </message>
+    <message>
         <source>Remove Roll from Catalog…</source>
         <translation>Togli il rullino dal catalogo…</translation>
+    </message>
+    <message>
+        <source>Another roll is being measured. Try again when it is ready.</source>
+        <translation>Si sta misurando un altro rullino. Riprova quando è pronto.</translation>
     </message>
     <message>
         <source>Remove Roll</source>
@@ -1288,6 +1320,50 @@ Picks and thumbnails of this roll are deleted. Your scans are not touched.</sour
         <translation>Togliere “{0}” dal catalogo?
 
 Scelti e miniature di questo rullino vengono eliminati. Le tue scansioni non vengono toccate.</translation>
+    </message>
+    <message>
+        <source>Remove Frame</source>
+        <translation>Togli il fotogramma</translation>
+    </message>
+    <message>
+        <source>Remove the frame “{0}” from the catalog?</source>
+        <translation>Togliere il fotogramma “{0}” dal catalogo?</translation>
+    </message>
+    <message>
+        <source>The roll levels were also measured on this frame and stay as they are. If it was imported by mistake and should not count, use “Re-measure the roll” after removing it.</source>
+        <translation>I livelli del rullino sono stati misurati anche su questo fotogramma e restano così. Se era stato importato per errore e non vuoi che conti, dopo averlo tolto usa “Rimisura il rullino”.</translation>
+    </message>
+    <message>
+        <source>Remove Frames</source>
+        <translation>Togli i fotogrammi</translation>
+    </message>
+    <message>
+        <source>Remove {0} frames from the catalog?</source>
+        <translation>Togliere {0} fotogrammi dal catalogo?</translation>
+    </message>
+    <message>
+        <source>The roll levels were also measured on these frames and stay as they are. If they were imported by mistake and should not count, use “Re-measure the roll” after removing them.</source>
+        <translation>I livelli del rullino sono stati misurati anche su questi fotogrammi e restano così. Se erano stati importati per errore e non vuoi che contino, dopo averli tolti usa “Rimisura il rullino”.</translation>
+    </message>
+    <message>
+        <source>Their picks, settings and thumbnails are deleted. Your scans are not touched.</source>
+        <translation>Le scelte, le impostazioni e le miniature si cancellano. Le tue scansioni non si toccano.</translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <translation>Togli</translation>
+    </message>
+    <message>
+        <source>Measure the roll again with the frames it has now: roll levels, frames found and thumbnails. Picks, rotations and settings stay.</source>
+        <translation>Misura di nuovo il rullino con i fotogrammi che ha ora: livelli del rullino, fotogrammi trovati e miniature. Scelte, rotazioni e impostazioni restano.</translation>
+    </message>
+    <message>
+        <source>Select a roll first.</source>
+        <translation>Prima scegli un rullino.</translation>
+    </message>
+    <message>
+        <source>A roll is being measured: wait until it is ready.</source>
+        <translation>Si sta misurando un rullino: aspetta che sia pronto.</translation>
     </message>
     <message>
         <source>Cannot measure the roll ({0}): {1}</source>
@@ -1381,10 +1457,6 @@ Il rullino viene tolto dal catalogo. Le tue scansioni non vengono toccate.</tran
     <message>
         <source>Re-measure the roll</source>
         <translation>Rimisura il rullino</translation>
-    </message>
-    <message>
-        <source>Another roll is being measured. Try again when it is ready.</source>
-        <translation>Si sta misurando un altro rullino. Riprova quando è pronto.</translation>
     </message>
     <message>
         <source>&amp;File</source>
@@ -1683,8 +1755,20 @@ Importarle di nuovo come un nuovo rullino?</translation>
         <translation>il rullino va misurato di nuovo (Sviluppo › Rimisura)</translation>
     </message>
     <message>
-        <source>&lt;b&gt;Camera Oscura&lt;/b&gt; {0}&lt;br&gt;&lt;br&gt;Turns film negative scans made with a digital camera into files ready for Lightroom.&lt;br&gt;&lt;br&gt;Fonts: Fraunces and IBM Plex, SIL Open Font License 1.1.</source>
-        <translation>&lt;b&gt;Camera Oscura&lt;/b&gt; {0}&lt;br&gt;&lt;br&gt;Trasforma le scansioni di negativi fatte con una fotocamera digitale in file pronti per Lightroom.&lt;br&gt;&lt;br&gt;Caratteri: Fraunces e IBM Plex, SIL Open Font License 1.1.</translation>
+        <source>the photo is too long and narrow for the film border (export it without one)</source>
+        <translation>la foto è troppo lunga e stretta per la cornice (esportala senza)</translation>
+    </message>
+    <message>
+        <source>the photo is too small for the film border</source>
+        <translation>la foto è troppo piccola per la cornice</translation>
+    </message>
+    <message>
+        <source>it could not be exported</source>
+        <translation>non è stato possibile esportarla</translation>
+    </message>
+    <message>
+        <source>&lt;b&gt;Camera Oscura&lt;/b&gt; {0}&lt;br&gt;&lt;br&gt;From camera-scanned film negatives to finished photos: a JPEG to share, or a DNG for Lightroom.&lt;br&gt;&lt;br&gt;Fonts: Fraunces and IBM Plex, SIL Open Font License 1.1.</source>
+        <translation>&lt;b&gt;Camera Oscura&lt;/b&gt; {0}&lt;br&gt;&lt;br&gt;Dalle scansioni dei negativi fatte con la fotocamera a foto finite: un JPEG da condividere o un DNG per Lightroom.&lt;br&gt;&lt;br&gt;Caratteri: Fraunces e IBM Plex, SIL Open Font License 1.1.</translation>
     </message>
 </context>
 <context>
@@ -2076,6 +2160,22 @@ Importarle di nuovo come un nuovo rullino?</translation>
         <translation>Avvisi di terze parti</translation>
     </message>
     <message>
+        <source>Project page</source>
+        <translation>Pagina del progetto</translation>
+    </message>
+    <message>
+        <source>Report a problem</source>
+        <translation>Segnala un problema</translation>
+    </message>
+    <message>
+        <source>Check for updates</source>
+        <translation>Controlla gli aggiornamenti</translation>
+    </message>
+    <message>
+        <source>The browser could not be opened. You can copy the address: {0}</source>
+        <translation>Non è stato possibile aprire il browser. Puoi copiare l&apos;indirizzo: {0}</translation>
+    </message>
+    <message>
         <source>Settings</source>
         <translation>Impostazioni</translation>
     </message>
@@ -2110,6 +2210,10 @@ Importarle di nuovo come un nuovo rullino?</translation>
     <message>
         <source>About</source>
         <translation>Informazioni</translation>
+    </message>
+    <message>
+        <source>Advanced</source>
+        <translation>Avanzate</translation>
     </message>
     <message>
         <source>The language will change at the next start.</source>
@@ -2592,12 +2696,68 @@ Importarle di nuovo come un nuovo rullino?</translation>
         <translation>Invio</translation>
     </message>
     <message>
+        <source>Calculation engine</source>
+        <translation>Motore di calcolo</translation>
+    </message>
+    <message>
+        <source>Engine</source>
+        <translation>Motore</translation>
+    </message>
+    <message>
+        <source>Rust (test)</source>
+        <translation>Rust (prova)</translation>
+    </message>
+    <message>
+        <source>The engine will change at the next start.</source>
+        <translation>Il motore cambierà al prossimo avvio.</translation>
+    </message>
+    <message>
+        <source>In use now: %1.</source>
+        <translation>In uso ora: %1.</translation>
+    </message>
+    <message>
+        <source>Rust is available in this installation.</source>
+        <translation>Rust è disponibile in questa installazione.</translation>
+    </message>
+    <message>
+        <source>Rust is not available in this installation: Python is used.</source>
+        <translation>Rust non è disponibile in questa installazione: si usa Python.</translation>
+    </message>
+    <message>
+        <source>The licence texts of the fonts are included with the program, next to the font files.</source>
+        <translation>I testi delle licenze dei caratteri sono inclusi nel programma, accanto ai file dei caratteri.</translation>
+    </message>
+    <message>
+        <source>Rust could not be loaded in this installation: Python is used.</source>
+        <translation>Rust non si è potuto caricare in questa installazione: si usa Python.</translation>
+    </message>
+    <message>
+        <source>The Rust part of this installation belongs to another version of Camera Oscura: Python is used.</source>
+        <translation>La parte in Rust di questa installazione è di un&apos;altra versione di Camera Oscura: si usa Python.</translation>
+    </message>
+    <message>
         <source>Version {0} · offline, no account, no connection</source>
         <translation>Versione {0} · offline, nessun account, nessuna connessione</translation>
     </message>
     <message>
-        <source>Turns film negative scans made with a digital camera into files ready for Lightroom.</source>
-        <translation>Trasforma le scansioni di negativi fatte con una fotocamera digitale in file pronti per Lightroom.</translation>
+        <source>Opens {0} in the browser.</source>
+        <translation>Apre {0} nel browser.</translation>
+    </message>
+    <message>
+        <source>The address is missing in this copy of the program.</source>
+        <translation>In questa copia del programma manca l&apos;indirizzo.</translation>
+    </message>
+    <message>
+        <source>For those trying the beta. Python is the usual engine. Rust is the new engine being built in this version: it does only the parts already confirmed identical to Python, and if something goes wrong Camera Oscura goes back to Python on its own.</source>
+        <translation>Per chi prova la beta. Python è il motore di sempre. Rust è il nuovo motore in costruzione in questa versione: fa solo le parti già confermate identiche a Python e, se qualcosa va storto, Camera Oscura torna a Python da sola.</translation>
+    </message>
+    <message>
+        <source>From camera-scanned film negatives to finished photos: a JPEG to share, or a DNG for Lightroom.</source>
+        <translation>Dalle scansioni dei negativi fatte con la fotocamera a foto finite: un JPEG da condividere o un DNG per Lightroom.</translation>
+    </message>
+    <message>
+        <source>Opens the releases page in the browser, where you can compare your version ({0}) with the latest one. Camera Oscura never connects to the internet by itself.</source>
+        <translation>Apre nel browser la pagina delle versioni pubblicate, dove puoi confrontare la tua versione ({0}) con l&apos;ultima. Camera Oscura non si collega mai a internet da sola.</translation>
     </message>
     <message>
         <source>Credits</source>
@@ -2615,10 +2775,6 @@ Importarle di nuovo come un nuovo rullino?</translation>
         <source>The file {0} is missing next to the program.</source>
         <translation>Il file {0} manca accanto al programma.</translation>
     </message>
-    <message>
-        <source>The licence texts of the fonts are next to them, in resources/fonts.</source>
-        <translation>I testi delle licenze dei caratteri sono accanto ai file, in resources/fonts.</translation>
-    </message>
 </context>
 <context>
     <name>SidePanel</name>
@@ -2629,6 +2785,13 @@ Importarle di nuovo come un nuovo rullino?</translation>
     <message>
         <source>Show the {0} panel</source>
         <translation>Mostra il pannello {0}</translation>
+    </message>
+</context>
+<context>
+    <name>SingleInstance</name>
+    <message>
+        <source>Camera Oscura is already open in another window.</source>
+        <translation>Camera Oscura è già aperta in un&apos;altra finestra.</translation>
     </message>
 </context>
 <context>
@@ -2927,84 +3090,136 @@ Importarle di nuovo come un nuovo rullino?</translation>
 <context>
     <name>warnings</name>
     <message>
-        <source>Frame not found: the whole scan is used.</source>
-        <translation>Fotogramma non trovato: si usa tutta la scansione.</translation>
+        <source>No frame found: the whole scan is used. You can straighten it by hand with Manual angle.</source>
+        <translation>Nessun fotogramma trovato: si usa la scansione intera. Puoi raddrizzarla a mano con Angolo manuale.</translation>
     </message>
     <message>
-        <source>The frame looks cut more than usual: check the crop.</source>
-        <translation>Il fotogramma sembra tagliato più del solito: controlla il ritaglio.</translation>
+        <source>One edge of the frame is not clearly visible: check the crop.</source>
+        <translation>Un bordo del fotogramma non si vede bene: controlla il ritaglio.</translation>
     </message>
     <message>
-        <source>One edge of the frame is not clearly visible: its position is estimated.</source>
-        <translation>Un bordo del fotogramma non si vede bene: la sua posizione è stimata.</translation>
+        <source>The film fills the whole picture: the frame edges are not visible.</source>
+        <translation>La pellicola riempie tutta l&apos;immagine: i bordi del fotogramma non si vedono.</translation>
     </message>
     <message>
-        <source>The film fills the picture: the frame edges are not visible.</source>
-        <translation>La pellicola riempie l&apos;immagine: i bordi del fotogramma non si vedono.</translation>
+        <source>Without visible edges, a small fixed margin is trimmed from each side.</source>
+        <translation>Senza bordi visibili, si toglie un piccolo margine fisso su ogni lato.</translation>
     </message>
     <message>
-        <source>Fixed margin crop (no film border visible).</source>
-        <translation>Ritaglio con margine fisso (nessun bordo della pellicola visibile).</translation>
+        <source>The film base file looks like a real photo: check the file chosen at import.</source>
+        <translation>Il file della base della pellicola sembra una foto vera: controlla il file scelto all&apos;importazione.</translation>
     </message>
     <message>
-        <source>Film base found automatically, but uncertain.</source>
-        <translation>Base della pellicola trovata da sola, ma incerta.</translation>
+        <source>The crop seems to remove more than usual: check it.</source>
+        <translation>Il ritaglio sembra togliere più del solito: controllalo.</translation>
     </message>
     <message>
-        <source>Film base not found automatically.</source>
-        <translation>Base della pellicola non trovata da sola.</translation>
+        <source>Auto crop not applied: the frame found did not look right, so the whole scan is used. You can straighten it by hand with Manual angle.</source>
+        <translation>Ritaglio automatico non applicato: il fotogramma trovato non sembrava giusto, quindi si usa la scansione intera. Puoi raddrizzarla a mano con Angolo manuale.</translation>
     </message>
     <message>
-        <source>The film base shot looks like a real frame.</source>
-        <translation>Lo scatto della base della pellicola sembra un fotogramma vero.</translation>
+        <source>Auto crop uncertain: check that it is right.</source>
+        <translation>Ritaglio automatico incerto: controlla che sia giusto.</translation>
     </message>
     <message>
-        <source>Not used for the roll levels: scan underexposed.</source>
-        <translation>Non usato per i livelli del rullino: scansione sottoesposta.</translation>
+        <source>The film base colour on this frame is estimated and may not be precise.</source>
+        <translation>Il colore della base della pellicola su questo fotogramma è stimato e potrebbe non essere preciso.</translation>
     </message>
     <message>
-        <source>Not used for the roll levels: brighter than the film base.</source>
-        <translation>Non usato per i livelli del rullino: più chiaro della base della pellicola.</translation>
+        <source>No film base found on this frame: its colour could not be measured.</source>
+        <translation>Su questo fotogramma non si vede la base della pellicola: non se ne è potuto misurare il colore.</translation>
     </message>
     <message>
-        <source>The roll white point comes from a single frame.</source>
-        <translation>Il punto di bianco del rullino viene da un solo fotogramma.</translation>
+        <source>The film base is not even where its colour was measured.</source>
+        <translation>La base della pellicola non è uniforme dove se ne è misurato il colore.</translation>
     </message>
     <message>
-        <source>No usable frames for the roll levels: each frame uses its own.</source>
-        <translation>Nessun fotogramma utile per i livelli del rullino: ogni fotogramma usa i suoi.</translation>
+        <source>The film base looks very dark: was the scan underexposed?</source>
+        <translation>La base della pellicola sembra molto scura: la scansione è sottoesposta?</translation>
     </message>
     <message>
-        <source>Roll levels not reliable: each frame uses its own.</source>
-        <translation>Livelli del rullino non affidabili: ogni fotogramma usa i suoi.</translation>
+        <source>Part of the film base is overexposed: its colour may not be precise.</source>
+        <translation>Una parte della base della pellicola è sovraesposta: il suo colore potrebbe non essere preciso.</translation>
     </message>
     <message>
-        <source>No film base for this session: the frame cannot be converted.</source>
-        <translation>Nessuna base della pellicola per questa sessione: il fotogramma non si può convertire.</translation>
+        <source>Too little film base to measure its colour well.</source>
+        <translation>Troppo poca base della pellicola per misurarne bene il colore.</translation>
     </message>
     <message>
-        <source>The scan file is missing: this frame was not measured.</source>
-        <translation>Il file della scansione manca: questo fotogramma non è stato misurato.</translation>
+        <source>Not used for the Roll levels: this scan is too dark.</source>
+        <translation>Non usato per i Livelli del rullino: questa scansione è troppo scura.</translation>
     </message>
     <message>
-        <source>The scan file cannot be read (damaged or not a RAW): this frame was not measured.</source>
-        <translation>Il file della scansione non si può leggere (rovinato o non RAW): questo fotogramma non è stato misurato.</translation>
+        <source>Not used for the Roll levels: it is lighter than the film base, maybe it is not a frame.</source>
+        <translation>Non usato per i Livelli del rullino: è più chiaro della base della pellicola, forse non è un fotogramma.</translation>
     </message>
     <message>
-        <source>The flat field chosen for this session looks like a photo with film: it was NOT used. Remove the roll and import it again with the right file.</source>
-        <translation>Il campo piatto scelto per questa sessione sembra una foto con la pellicola: NON è stato usato. Togli il rullino e importalo di nuovo con il file giusto.</translation>
+        <source>The Roll levels come from one frame only.</source>
+        <translation>I Livelli del rullino dipendono da un solo fotogramma.</translation>
     </message>
     <message>
-        <source>The flat field of this session is very dark: the correction may be noisy.</source>
-        <translation>Il campo piatto di questa sessione è molto scuro: la correzione può avere rumore.</translation>
+        <source>No frame is suitable for the Roll levels: each frame uses its own levels.</source>
+        <translation>Nessun fotogramma è adatto ai Livelli del rullino: ogni fotogramma usa i suoi livelli.</translation>
     </message>
     <message>
-        <source>The flat field of this session is overexposed in places.</source>
-        <translation>Il campo piatto di questa sessione è sovraesposto in alcuni punti.</translation>
+        <source>The Roll levels did not look reliable: each frame uses its own levels.</source>
+        <translation>I Livelli del rullino non sembravano affidabili: ogni fotogramma usa i suoi livelli.</translation>
     </message>
     <message>
-        <source>Less than half of the flat field is lit: is it really a flat field?</source>
-        <translation>Meno di metà del campo piatto è illuminata: è davvero un campo piatto?</translation>
+        <source>No film base for this session: this frame cannot be converted.</source>
+        <translation>Nessuna base della pellicola per questa sessione: questo fotogramma non si può convertire.</translation>
+    </message>
+    <message>
+        <source>The scan file is missing: it may have been moved or deleted.</source>
+        <translation>Manca il file della scansione: forse è stato spostato o cancellato.</translation>
+    </message>
+    <message>
+        <source>The scan file cannot be opened: it may be damaged or not a RAW file.</source>
+        <translation>Il file della scansione non si apre: forse è rovinato o non è un RAW.</translation>
+    </message>
+    <message>
+        <source>The flat field of this session looks like a photo, so it was not used. To fix it, remove the roll and import it again with the right file.</source>
+        <translation>Il campo piatto di questa sessione sembra una foto, quindi non è stato usato. Per correggere, togli il rullino e importalo di nuovo con il file giusto.</translation>
+    </message>
+    <message>
+        <source>The flat field of this session is very dark: the correction may add noise.</source>
+        <translation>Il campo piatto di questa sessione è molto scuro: la correzione può aggiungere rumore.</translation>
+    </message>
+    <message>
+        <source>The flat field of this session is too bright in places: the correction may be off there.</source>
+        <translation>Il campo piatto di questa sessione è troppo chiaro in alcuni punti: lì la correzione può sbagliare.</translation>
+    </message>
+    <message>
+        <source>Less than half of the flat field is lit: check that it is the right file.</source>
+        <translation>Meno di metà del campo piatto è illuminata: controlla che sia il file giusto.</translation>
+    </message>
+    <message>
+        <source>An unexpected problem occurred.</source>
+        <translation>Si è verificato un problema imprevisto.</translation>
+    </message>
+    <message>
+        <source>estimated</source>
+        <translation>stimato</translation>
+    </message>
+    <message>
+        <source>uneven base</source>
+        <translation>base non uniforme</translation>
+    </message>
+    <message>
+        <source>very dark scan</source>
+        <translation>scansione molto scura</translation>
+    </message>
+    <message>
+        <source>base overexposed in places</source>
+        <translation>base sovraesposta in alcuni punti</translation>
+    </message>
+    <message>
+        <source>little base visible</source>
+        <translation>poca base visibile</translation>
+    </message>
+    <message>
+        <source>The Film base colour on this frame may not be precise:</source>
+        <translation>Il colore della Base della pellicola su questo fotogramma potrebbe non essere preciso:</translation>
     </message>
 </context>
 </TS>

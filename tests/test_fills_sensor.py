@@ -13,6 +13,8 @@ scansioni del rullino almeno un lato è sempre senza pellicola (0,00: supporto n
 dei fori), nelle 1:1 tutti i lati hanno almeno il 71% di pellicola.
 """
 
+import json
+from importlib import resources
 from pathlib import Path
 
 import numpy as np
@@ -141,13 +143,25 @@ def test_margin_comes_from_the_data_file():
     assert fills_sensor_margin() == 0.015
 
 
+def _with_margin(**change) -> dict:
+    """Il file vero con il solo margine cambiato (schema 2 con la regola del ritaglio)."""
+    path = resources.files("camera_oscura") / "resources" / "geometry_defaults.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data.update(change)
+    return {k: v for k, v in data.items() if v is not None}
+
+
 @pytest.mark.parametrize("data", [
-    {"schema_version": 2, "fills_sensor_margin": 0.015},
-    {"schema_version": 1},
-    {"schema_version": 1, "fills_sensor_margin": -0.01},
-    {"schema_version": 1, "fills_sensor_margin": 0.2},
-    {"schema_version": 1, "fills_sensor_margin": "0.015"},
+    _with_margin(schema_version=1),
+    _with_margin(fills_sensor_margin=None),
+    _with_margin(fills_sensor_margin=-0.01),
+    _with_margin(fills_sensor_margin=0.2),
+    _with_margin(fills_sensor_margin="0.015"),
 ])
 def test_invalid_geometry_defaults_are_refused(data):
     with pytest.raises(GeometryDefaultsError):
         geometry_defaults_from_dict(data)
+
+
+def test_valid_geometry_defaults_are_accepted():
+    assert geometry_defaults_from_dict(_with_margin()).fills_sensor_margin == 0.015

@@ -1,0 +1,12 @@
+[build-system]
+requires = ["maturin>=1.16,<2"]
+build-backend = "maturin"
+
+[project]
+name = "camera_oscura_rs"
+version = "0.1.0"
+requires-python = ">=3.11"
+license = "GPL-3.0-or-later"
+
+[tool.maturin]
+features = ["pyo3/extension-module"]
