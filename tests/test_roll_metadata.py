@@ -75,8 +75,8 @@ def _metadata_part(fields: dict) -> dict:
 def _app_version() -> str:
     """Nei file si scrive la versione MOSTRATA, non quella PEP 440 di pyproject.toml."""
     from importlib.metadata import version
-    assert version("camera-oscura") == "0.2.0b1"
-    return "0.2.0-beta.1"
+    assert version("camera-oscura") == "0.2.0b2"
+    return "0.2.0-beta.2"
 
 
 EXPECTED_FULL = {

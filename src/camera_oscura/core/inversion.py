@@ -34,6 +34,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from camera_oscura.core import native
 from camera_oscura.core.film_base import Region
 
 # Contrasto tipico dei negativi colore C-41, se non si passa quello del profilo pellicola
@@ -93,13 +94,28 @@ def auto_levels(
     # Per le statistiche basta circa un milione di pixel: sulle immagini grandi
     # ne prendiamo uno ogni tanto, è molto più veloce e il risultato non cambia.
     step = max(1, min(patch.shape[:2]) // 1000)
-    density = to_density(patch[::step, ::step]).reshape(-1, 3)
-    black = np.percentile(density, black_percentile, axis=0)
-    white = np.percentile(density, white_percentile, axis=0)
+    percentiles = [float(black_percentile), float(white_percentile)]
+    if native.rgb_float32(patch):  # densità e percentili in Rust
+        black, white = native.run("density_percentiles", density_percentiles, patch, step, percentiles)
+    else:
+        black, white = density_percentiles(patch, step, percentiles)
     return Levels(
         black=(float(black[0]), float(black[1]), float(black[2])),
         white=(float(white[0]), float(white[1]), float(white[2])),
     )
+
+
+def density_percentiles(divided: np.ndarray, step: int, percentiles: list[float]) -> np.ndarray:
+    """I percentili (0…100) della densità di un pixel ogni `step` per lato, canale per canale:
+    una riga per percentile (gemella Python di density_percentiles in rust/src/levels.rs)."""
+    density = to_density(divided[::step, ::step]).reshape(-1, 3)
+    return np.stack([np.percentile(density, p, axis=0) for p in percentiles])
+
+
+def density_median(divided: np.ndarray, step: int) -> np.ndarray:
+    """La mediana della densità di un pixel ogni `step` per lato, canale per canale (gemella
+    Python di density_median in rust/src/levels.rs)."""
+    return np.median(to_density(divided[::step, ::step]).reshape(-1, 3), axis=0)
 
 
 def invert(
@@ -124,14 +140,26 @@ def invert(
     # Estensione della scena in "decadi" di luce (1 decade = 10 volte, circa 3,3 stop).
     scene_range = float(np.mean(white - black)) / film_gamma
 
+    # Tetto (vedi MAX_OVER_WHITE): la densità normalizzata che dà 16 volte il bianco.
+    # Si limita prima della potenza, così non si arriva mai a numeri enormi.
+    ceiling = np.log10(1.0 + MAX_OVER_WHITE * (10.0**scene_range - 1.0)) / scene_range
+    args = (black, white, float(ceiling), scene_range, 10.0**scene_range - 1.0, _MIN_TRANSMISSION)
+    if native.rgb_float32(divided):
+        return native.run("invert_pixels", invert_pixels, divided, *args)
+    return invert_pixels(divided, *args)
+
+
+def invert_pixels(divided: np.ndarray, black: np.ndarray, white: np.ndarray, ceiling: float,
+                  scene_range: float, span: float, min_transmission: float) -> np.ndarray:
+    """Gemella Python di `invert_pixels` in rust/src/convert.rs: dalla trasmissione al
+    positivo lineare, con nero, bianco (float32 per canale), tetto, estensione della scena e
+    `span` = 10^estensione - 1 già calcolati da `invert`. Un'immagine nuova."""
     # Tutto sul posto, nella stessa immagine (le immagini complete sono grandi)
-    normalized = to_density(divided)
+    normalized = np.maximum(divided, min_transmission, dtype=np.float32)  # come to_density
+    np.log10(normalized, out=normalized)
+    np.negative(normalized, out=normalized)
     normalized -= black
     normalized /= white - black  # 0 = nero, 1 = bianco
-
-    # Tetto (vedi MAX_OVER_WHITE): la densità normalizzata che dà 16 volte il bianco.
-    # Si limita qui, prima della potenza, così non si arriva mai a numeri enormi.
-    ceiling = np.log10(1.0 + MAX_OVER_WHITE * (10.0**scene_range - 1.0)) / scene_range
     np.minimum(normalized, np.float32(ceiling), out=normalized)
 
     # 10^(range × d): vale 1 al nero e 10^range al bianco.
@@ -139,5 +167,5 @@ def invert(
     normalized *= np.float32(scene_range)
     positive = np.power(np.float32(10.0), normalized, out=normalized)
     positive -= 1.0
-    positive /= np.float32(10.0**scene_range - 1.0)
+    positive /= np.float32(span)
     return positive

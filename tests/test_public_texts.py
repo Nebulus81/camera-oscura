@@ -150,7 +150,7 @@ def _public_texts() -> dict[str, str]:
 def test_public_texts_clean():
     found = {name: hits for name, text in _public_texts().items() if (hits := forbidden_terms(text))}
     assert not found, found
-    assert {"README.md", "README.it.md", "CHANGELOG.md", "release-notes-0.2.0-beta.1.md"} <= set(_public_texts())
+    assert {"README.md", "README.it.md", "CHANGELOG.md", "release-notes-0.2.0-beta.1.md", "release-notes-0.2.0-beta.2.md"} <= set(_public_texts())
 
 
 @pytest.mark.parametrize("dirty", [

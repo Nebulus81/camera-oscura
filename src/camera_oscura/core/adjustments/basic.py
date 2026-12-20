@@ -48,6 +48,7 @@ from camera_oscura.core.adjustments.tone_tables import (
     ToneTables,
     builtin_tone_tables,
 )
+from camera_oscura.core import native
 from camera_oscura.core.color import PROPHOTO_LUMINANCE, apply_matrix, channel_max, channel_min
 from camera_oscura.core.rendering_profiles import MIDDLE_GREY
 from camera_oscura.core.white_balance import (
@@ -115,13 +116,26 @@ def apply_tone(image: np.ndarray, values: Mapping[str, float], tables: ToneTable
         if values[slider] != 0:
             table = sliders[slider]
             groups[table.method(values[slider])].append((table, values[slider]))
-    for method, tone_of in ((METHOD_BRIGHTEST, _brightest), (METHOD_MEAN, _mean)):
-        if groups[method]:  # un fattore uguale sui tre canali, dal tono del metodo
+    # Le tabelle (piccole) qui, il lavoro sui pixel nella gemella (in Rust, se si può)
+    shifts = [_shift_table(groups[m]) if groups[m] else None for m in (METHOD_BRIGHTEST, METHOD_MEAN, METHOD_RGB_TONE)]
+    if native.rgb_float32(image):
+        return native.run("tone_pixels", tone_pixels, np.ascontiguousarray(image), _LUT_START, _LUT_SCALE, *shifts)
+    return tone_pixels(image, _LUT_START, _LUT_SCALE, *shifts)
+
+
+
+def tone_pixels(image: np.ndarray, start: float, scale: float, brightest: np.ndarray | None,
+                mean: np.ndarray | None, rgb: np.ndarray | None) -> np.ndarray:
+    """Gemella Python di `tone_pixels` in rust/src/develop.rs. Gli spostamenti (stop) di ogni gruppo
+    sui toni della tabella a passo regolare che parte da `start` (None = gruppo assente), nell'ordine
+    "brightest", "mean", "rgb_tone"."""
+    for shift, tone_of in ((brightest, _brightest), (mean, _mean)):
+        if shift is not None:  # un fattore uguale sui tre canali, dal tono del metodo
             stops = np.log2(np.maximum(tone_of(image), np.float32(_MIN_LEVEL)) / np.float32(MIDDLE_GREY))
-            image *= np.exp2(_lookup(_shift_table(groups[method]), stops))[..., None]
+            image *= np.exp2(_lookup(shift, stops, start, scale))[..., None]
             del stops
-    if groups[METHOD_RGB_TONE]:
-        image = _rgb_tone(image, _shift_table(groups[METHOD_RGB_TONE]))
+    if rgb is not None:
+        image = _rgb_tone(image, rgb, start, scale)
     return image
 
 
@@ -144,23 +158,24 @@ def _shift_table(shifts: list) -> np.ndarray:
     return total - _SHIFT_LUT
 
 
-def _lookup(shift: np.ndarray, stops: np.ndarray) -> np.ndarray:
+def _lookup(shift: np.ndarray, stops: np.ndarray, start: float = _LUT_START, scale: float = _LUT_SCALE) -> np.ndarray:
     """Lo spostamento nei toni `stops`, interpolato in linea retta sulla tabella; fuori dalla
     tabella resta quello dell'estremo. Posizione in float64: in float32 sbaglierebbe l'ultima
-    cifra della frazione sulle 4096 caselle."""
-    position = (stops.astype(np.float64) - _LUT_START) * _LUT_SCALE
-    np.clip(position, 0.0, _LUT_POINTS - 1, out=position)
-    index = np.minimum(position.astype(np.int32), _LUT_POINTS - 2)
+    cifra della frazione sulle 4096 caselle. Un tono NaN dà IndexError (posizione non valida)."""
+    points = len(shift)
+    position = (stops.astype(np.float64) - start) * scale
+    np.clip(position, 0.0, points - 1, out=position)
+    index = np.minimum(position.astype(np.int32), points - 2)
     position -= index
     return (shift[index] + np.diff(shift)[index] * position).astype(np.float32)
 
 
-def _rgb_tone(image: np.ndarray, shift: np.ndarray) -> np.ndarray:
+def _rgb_tone(image: np.ndarray, shift: np.ndarray, start: float = _LUT_START, scale: float = _LUT_SCALE) -> np.ndarray:
     """Curva sul canale più alto e sul più basso, quello di mezzo alla stessa distanza relativa
     (il metodo "RGB tone" del formato DNG, come il profilo Neutro). Sui grigi è la curva."""
     def curve(channel: np.ndarray) -> np.ndarray:
         stops = np.log2(np.maximum(channel, np.float32(_MIN_LEVEL)) / np.float32(MIDDLE_GREY))
-        return channel * np.exp2(_lookup(shift, stops))
+        return channel * np.exp2(_lookup(shift, stops, start, scale))
 
     high, low = _brightest(image), _darkest(image)
     high_t, low_t = curve(high), curve(low)
@@ -185,22 +200,40 @@ def _rgb_tone(image: np.ndarray, shift: np.ndarray) -> np.ndarray:
 # Protezione: aumentando la saturazione un canale non scende mai sotto lo
 # zero (sarebbe un colore impossibile, da tagliare): il pixel si ferma prima.
 def apply_presence(image: np.ndarray, values: Mapping[str, float], tables: ToneTables | None = None) -> np.ndarray:
+    # Le tabelle (piccole) qui, il lavoro sui pixel nella gemella (in Rust, se si può)
+    vibrance = None
     if values["vibrance"] != 0:
+        table = (tables if tables is not None else builtin_tone_tables()).vibrance
+        vibrance = (table.saturation, *table.rows(values["vibrance"]))
+    saturation = None if values["saturation"] == 0 else float(np.float32(1.0 + values["saturation"] / 100.0))
+    weights = PROPHOTO_LUMINANCE.astype(np.float32)
+    if native.rgb_float32(image):
+        return native.run("presence_pixels", presence_pixels, np.ascontiguousarray(image), vibrance, saturation, weights)
+    return presence_pixels(image, vibrance, saturation, weights)
+
+
+def presence_pixels(image: np.ndarray, vibrance: tuple | None, saturation: float | None,
+                    weights: np.ndarray) -> np.ndarray:
+    """Gemella Python di `presence_pixels` in rust/src/develop.rs. `vibrance`: (griglia della
+    saturazione di partenza, guadagno, spostamento in stop) o None; `saturation`: il fattore della
+    Saturazione (float32) o None; `weights`: la luminanza ProPhoto in float32."""
+    if vibrance is not None:
         # Vividezza: tabella misurata in Lightroom (resources/tone_sliders.json)
         # sulla saturazione di partenza del pixel; lo scostamento si allarga attorno alla MEDIA dei
         # canali, come Lightroom (sul cielo azzurro la luminanza scende, sulle foglie gialle sale),
         # poi il pixel si sposta della luminosità misurata.
+        grid, gain_row, shift_row = vibrance
         brightest, darkest = _brightest(image), _darkest(image)
         saturation_now = np.clip((brightest - darkest) / np.maximum(brightest, np.float32(_MIN_LEVEL)), 0.0, 1.0)
         del brightest, darkest
-        vibrance = (tables if tables is not None else builtin_tone_tables()).vibrance
-        gain, shift = vibrance.at(values["vibrance"], saturation_now)
+        gain = np.interp(saturation_now, grid, gain_row).astype(np.float32)
+        shift = np.interp(saturation_now, grid, shift_row).astype(np.float32)
         del saturation_now
         image = _scale_chroma(image, gain, _mean(image))
         image *= np.exp2(shift)[..., None]
-    if values["saturation"] != 0:
-        amount = np.full(image.shape[:2], 1.0 + values["saturation"] / 100.0, dtype=np.float32)
-        luminance = np.einsum("hwc,c->hw", image, PROPHOTO_LUMINANCE.astype(np.float32))
+    if saturation is not None:
+        amount = np.full(image.shape[:2], saturation, dtype=np.float32)
+        luminance = np.einsum("hwc,c->hw", image, weights)
         image = _scale_chroma(image, amount, luminance)
     return image
 

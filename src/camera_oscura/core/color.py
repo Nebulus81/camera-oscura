@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import numpy as np
 
+from camera_oscura.core import native
+
 # Punti di bianco in XYZ (Y = 1).
 WHITE_D65 = np.array([0.95047, 1.0, 1.08883])
 WHITE_D50 = np.array([0.96422, 1.0, 0.82521])
@@ -56,6 +58,14 @@ def srgb_encode(linear: np.ndarray) -> np.ndarray:
 
     Ingresso lineare 0..1 (i valori fuori vengono limitati), uscita 0..1.
     """
+    if linear.dtype == np.float32 and linear.flags.c_contiguous:
+        # la gemella Rust copre il float32 contiguo (quello dell'app): il resto resta a numpy
+        return native.run("srgb_encode", _srgb_encode, linear)
+    return _srgb_encode(linear)
+
+
+def _srgb_encode(linear: np.ndarray) -> np.ndarray:
+    """Gemella Python di `srgb_encode` in rust/src/encode.rs (identica al byte in float32)."""
     x = np.clip(linear, 0.0, 1.0)
     dark = x <= 0.0031308
     # Le stesse operazioni di np.where(dark, 12.92 x, 1.055 x^(1/2.4) - 0.055), ma sul posto

@@ -221,7 +221,7 @@ Each release has a `SHA256SUMS.txt` file and a signature (`.minisig`) for every 
 Get-FileHash .\CameraOscura-<version>-Setup.exe -Algorithm SHA256
 ```
 
-Replace `<version>` with the version you downloaded, for example `0.2.0-beta.1`, here and in
+Replace `<version>` with the version you downloaded, for example `0.2.0-beta.2`, here and in
 the commands below.
 
 The value must be the same as the one written for that file in `SHA256SUMS.txt`.

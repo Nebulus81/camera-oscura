@@ -208,6 +208,15 @@ class _Worker(QThread):
                                  region=(row, pixels.shape[0])).pixels)
         return np.concatenate(bands)
 
+    def _checkpoint(self, r: PreviewRequest) -> None:
+        """Punto fisso dove una richiesta superata si abbandona: prima
+        e dopo la lettura del RAW, cioè prima della conversione. La lettura e la conversione non si
+        possono interrompere a metà: un vicino in preparazione (fino a 2 s sulle scansioni grandi) fermava
+        le bozze del primo cursore afferrato e il fotogramma chiesto aspettava. Le bozze no: si
+        mostrano anche superate. Un vicino abbandonato si riprepara dopo (timer della pagina)."""
+        if self.interrupted and not r.draft:
+            raise _Superseded
+
     def _develop(self, r: PreviewRequest, measured: MeasuredRoll) -> PreviewResult:
         """Conversione (dalla memoria, dalla cache su disco o calcolata), poi lo sviluppo e
         l'immagine del confronto acceso.
@@ -222,9 +231,11 @@ class _Worker(QThread):
         def read_scan(half: bool = True):  # il RAW solo se serve (metà lettura basta per 2560 px), poi in memoria
             key = (str(r.frame.path), half)
             if key not in self.scans:
+                self._checkpoint(r)
                 scan = measured.scan_for(r.frame, half_size=half)
                 self.scans.clear()  # una scansione alla volta (circa 70 MB)
                 self.scans[key] = scan
+            self._checkpoint(r)  # dopo la lettura del RAW, prima della conversione (resta in memoria)
             return self.scans[key]
 
         entry = self.conversions.get(r.conversion_key) if r.conversion_key else None

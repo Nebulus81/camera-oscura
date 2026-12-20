@@ -49,8 +49,11 @@ def main() -> None:
     # i messaggi di panic portano il percorso dei sorgenti: quelli dei crate stanno nella cartella
     # dell'utente (~\.cargo), quindi si riscrivono in percorsi neutri prima che finiscano nel file
     cargo_home = Path(env.get("CARGO_HOME") or Path.home() / ".cargo")
-    env["RUSTFLAGS"] = " ".join(filter(None, [env.get("RUSTFLAGS"), f"--remap-path-prefix={cargo_home}=cargo",
-                                              f"--remap-path-prefix={ROOT}=camera_oscura"]))
+    # CARGO_ENCODED_RUSTFLAGS (separatore \x1f): con RUSTFLAGS uno spazio nel percorso
+    # del progetto spezzerebbe l'opzione in due
+    flags = env.pop("CARGO_ENCODED_RUSTFLAGS", "").split("\x1f") + env.pop("RUSTFLAGS", "").split()
+    flags += [f"--remap-path-prefix={cargo_home}=cargo", f"--remap-path-prefix={ROOT}=camera_oscura"]
+    env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(f for f in flags if f)
     if subprocess.run([sys.executable, "-m", "maturin", "build", "--release", "-m", str(CRATE / "Cargo.toml"),
                        "--out", str(WHEELS)], env=env).returncode != 0:
         fail("maturin non è riuscito (pip install maturin, oppure errore nel codice Rust)")

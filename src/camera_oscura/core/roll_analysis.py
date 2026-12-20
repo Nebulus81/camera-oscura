@@ -62,8 +62,9 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from camera_oscura.core import native
 from camera_oscura.core.film_base import FilmBase, Region
-from camera_oscura.core.inversion import Levels, auto_levels, to_density
+from camera_oscura.core.inversion import Levels, auto_levels, density_median
 
 # Versione del formato del dizionario/JSON (to_dict / from_dict)
 # 2: in più la densità mediana del rullino ("median"); si leggono anche i file 1
@@ -211,7 +212,10 @@ def median_density(divided: np.ndarray) -> Triple:
     """Densità mediana per canale di un negativo diviso per la base (circa un milione di
     pixel, come auto_levels)."""
     step = max(1, min(divided.shape[:2]) // 1000)
-    median = np.median(to_density(divided[::step, ::step]).reshape(-1, 3), axis=0)
+    if native.rgb_float32(divided):  # in Rust
+        median = native.run("density_median", density_median, divided, step)
+    else:
+        median = density_median(divided, step)
     return (float(median[0]), float(median[1]), float(median[2]))
 
 

@@ -22,7 +22,7 @@ from pathlib import Path
 
 from camera_oscura.core.export.files import SPACE_SRGB, write_jpeg
 from camera_oscura.core.render import DEST_PREVIEW, HighlightStats, Settings, convert, develop
-from camera_oscura.core.roll_batch import FrameSpec, MeasuredRoll, RollSpec, measure_roll, measures_to_dict
+from camera_oscura.core.roll_batch import FrameSpec, MeasuredRoll, ReadAhead, RollSpec, measure_roll, measures_to_dict
 
 # Lato lungo della miniatura: il provino la riduce (~300 px), l'anteprima a destra della
 # Libreria la mostra grande per controllare il micromosso
@@ -224,17 +224,23 @@ def _build(spec: RollSpec, settings: Mapping[str, Settings], store: ThumbnailSto
     store.write_roll(target, info)
     store.write_measures(target, measures_to_dict(measured))  # per lo Sviluppo
 
-    for frame in spec.frames:
-        make_thumbnail(measured, frame, settings[frame.name], store, target)
-        step(frame.name)
+    # La scansione successiva si legge mentre si fa la miniatura dell'attuale
+    readable = [f for f in spec.frames if not measured.frames[f.name].error and f.session in measured.session_bases]
+    order = {f.name: k for k, f in enumerate(readable)}
+    with ReadAhead([f.path for f in readable], half_size=True) as scans:
+        for frame in spec.frames:
+            k = order.get(frame.name)
+            read = None if k is None else (lambda k=k: scans.result(k))
+            make_thumbnail(measured, frame, settings[frame.name], store, target, read=read)
+            step(frame.name)
     return info
 
 
 def make_thumbnail(measured: MeasuredRoll, frame: FrameSpec, settings: Settings, store: ThumbnailStore,
-                   roll_id: int) -> FrameInfo:
+                   roll_id: int, read=None) -> FrameInfo:
     """La miniatura e le informazioni di un fotogramma (all'import, e in Sviluppo dopo una
     rotazione). Un fotogramma che non si converte non ferma il rullino: l'errore va nella sua
-    FrameInfo, che si scrive sempre."""
+    FrameInfo, che si scrive sempre. `read`: la lettura già avviata (ReadAhead), vedi `scan_for`."""
     m = measured.frames[frame.name]
     roll = measured.roll
     warnings = list(m.warnings) + measured.flat_warnings.get(frame.session, [])
@@ -246,7 +252,7 @@ def make_thumbnail(measured: MeasuredRoll, frame: FrameSpec, settings: Settings,
         frame_info = FrameInfo(**common, error=m.error)
     else:
         try:
-            converted = convert(measured.scan_for(frame, half_size=True), settings, DEST_PREVIEW)
+            converted = convert(measured.scan_for(frame, half_size=True, read=read), settings, DEST_PREVIEW)
             rendered = develop(converted.pixels, settings, DEST_PREVIEW, converted.baseline_exposure)
             _write_image(store, roll_id, frame.name, rendered.pixels)
             lights = converted.highlights

@@ -44,6 +44,7 @@ from importlib import resources
 import cv2
 import numpy as np
 
+from camera_oscura.core import native
 from camera_oscura.core.color import camera_neutral
 from camera_oscura.core.film_base import FilmBase
 from camera_oscura.core.film_base_auto import average_blocks, find_base_auto
@@ -750,16 +751,12 @@ def _find_run(maps: _Maps, axis: int, cross: tuple[int, int], span: bool = False
         level, detail, film = (m[:, start:stop].T for m in (maps.level, maps.detail_rows, maps.film))
 
     cover = film.mean(axis=0)
-    detail = np.where(film, detail, np.nan)
-    with warnings.catch_warnings():  # colonne senza pellicola: nessun valore, va bene così
-        warnings.simplefilter("ignore", RuntimeWarning)
-        p50 = np.nanmedian(np.where(film, level, np.nan), axis=0)
-        p10, middle, p90 = np.nanpercentile(detail, [10, 50, 90], axis=0)
-        # Pixel "anomali": lontani dalla mediana più di 6 volte il rumore. Nella base
-        # non ce ne sono quasi; nelle parti chiare del fotogramma restano le macchioline
-        # e i dettagli, che i percentili 10-90 ignorano.
-        anomalous = np.nansum(np.abs(detail - middle) > OUTLIER_SIGMAS * maps.noise, axis=0)
-        anomalous_fraction = anomalous / np.maximum(film.sum(axis=0), 1)
+    # Pixel "anomali": lontani dalla mediana più di 6 volte il rumore. Nella base
+    # non ce ne sono quasi; nelle parti chiare del fotogramma restano le macchioline
+    # e i dettagli, che i percentili 10-90 ignorano.
+    p50, p10, middle, p90, anomalous = native.run(
+        "run_stats", _run_stats, level, detail, film, OUTLIER_SIGMAS * maps.noise)
+    anomalous_fraction = anomalous / np.maximum(film.sum(axis=0), 1)
 
     flat_limit = max(MIN_FLAT_SPREAD, FLAT_FACTOR * 2.563 * maps.noise)  # 2,563 sigma = da p10 a p90
     has_film = cover >= MIN_FILM_COVER
@@ -794,6 +791,19 @@ def _find_run(maps: _Maps, axis: int, cross: tuple[int, int], span: bool = False
         first_band=int(np.argmax(band)) if band.any() else len(band),
         last_band_gap=int(np.argmax(band[::-1])) if band.any() else len(band),
     )
+
+
+def _run_stats(level: np.ndarray, detail: np.ndarray, film: np.ndarray, threshold: float):
+    """Per ogni colonna: mediana del livello, percentili 10/50/90 del dettaglio sulla pellicola e
+    quanti dettagli distano dalla mediana più di `threshold` (gemella di `run_stats`,
+    rust/src/measure.rs)."""
+    detail = np.where(film, detail, np.nan)
+    with warnings.catch_warnings():  # colonne senza pellicola: nessun valore, va bene così
+        warnings.simplefilter("ignore", RuntimeWarning)
+        p50 = np.nanmedian(np.where(film, level, np.nan), axis=0)
+        p10, middle, p90 = np.nanpercentile(detail, [10, 50, 90], axis=0)
+        anomalous = np.nansum(np.abs(detail - middle) > threshold, axis=0)
+    return p50, p10, middle, p90, anomalous
 
 
 def _runs(mask: np.ndarray) -> list[tuple[int, int]]:

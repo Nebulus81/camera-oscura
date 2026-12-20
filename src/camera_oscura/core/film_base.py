@@ -22,6 +22,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from camera_oscura.core import native
+
 # Soglie per gli avvisi sul campione (valori ragionevoli, da affinare con l'uso).
 MAX_VARIATION = 0.10  # oltre il 10% di variazione la zona non è uniforme
 MIN_GREEN = 0.02  # base così scura: probabilmente non è pellicola (o scatto troppo scuro)
@@ -124,4 +126,11 @@ def divide_by_base(pixels: np.ndarray, base: FilmBase) -> np.ndarray:
     divisor = np.array(base.rgb, dtype=np.float32)
     if np.any(divisor <= 0):
         raise ValueError("La base deve avere valori maggiori di zero")
+    if native.rgb_float32(pixels):  # anche una vista non contigua (ritaglio semplice)
+        return native.run("divide_base", divide_base, pixels, divisor)
+    return divide_base(pixels, divisor)
+
+
+def divide_base(pixels: np.ndarray, divisor: np.ndarray) -> np.ndarray:
+    """Gemella Python di `divide_base` in rust/src/convert.rs."""
     return pixels / divisor

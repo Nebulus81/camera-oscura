@@ -63,6 +63,7 @@ from importlib import resources
 
 import numpy as np
 
+from camera_oscura.core import highlight_shoulder, native
 from camera_oscura.core.color import channel_max, channel_min
 from camera_oscura.core.curves import hermite, monotone_slopes
 from camera_oscura.core.errors import CodedError
@@ -153,32 +154,52 @@ class RenderingProfile:
         curva. Oppure una "spalla" (core/highlight_shoulder.compress) che porta dolcemente
         dentro il bianco i valori sopra 1, come fa Lightroom: si applica al canale
         più alto e al più basso PRIMA della curva, la proporzione del canale di mezzo si
-        calcola sui valori originali."""
+        calcola sui valori originali.
+
+        senza spalla o con la spalla standard (highlight_shoulder.compress), su float32 a
+        3 canali, il calcolo passa da `native.run` (gemella Rust in rust/src/develop.rs, identica
+        al byte); con un'altra funzione delle luci o un altro tipo resta qui."""
         samples = self.curve_samples()
         xs, ys = samples[:, 0].astype(np.float32), samples[:, 1].astype(np.float32)
-        top = 1.0 if highlights is None else 16.0  # 16 = il tetto delle luci dell'inversione
-        out = np.clip(image, 0.0, top).astype(np.float32, copy=False)  # senza spalla: ogni canale entro 0..1
-        high = channel_max(out)
-        low = channel_min(out)
-        if highlights is None:
-            high_t = np.interp(high, xs, ys).astype(np.float32)
-            low_t = np.interp(low, xs, ys).astype(np.float32)
-        else:
-            high_t = np.interp(highlights(high), xs, ys).astype(np.float32)
-            low_t = np.interp(highlights(low), xs, ys).astype(np.float32)
-        span = high - low
-        grey = ~(span > 0)[..., None]
-        # Ogni canale resta alla stessa distanza relativa tra il più basso e il più alto:
-        # il più alto diventa high_t, il più basso low_t, quello di mezzo in proporzione.
-        # Sul posto: solo operazioni esatte (- / * +), stesso risultato al byte.
-        out -= low[..., None]
-        with np.errstate(divide="ignore", invalid="ignore"):
-            out /= span[..., None]  # nei pixel grigi viene 0/0: si sostituiscono qui sotto
-        out *= (high_t - low_t)[..., None]
-        out += low_t[..., None]
-        # Pixel grigi (tre canali uguali): semplicemente la curva
-        np.copyto(out, high_t[..., None], where=grey)
-        return out
+        if (highlights is None or highlights is highlight_shoulder.compress) and native.rgb_float32(image):
+            shoulder = None if highlights is None else highlight_shoulder.SHOULDER
+            return native.run("profile_rgb_tone", profile_rgb_tone, np.ascontiguousarray(image), xs, ys, shoulder)
+        return _rgb_tone(image, xs, ys, highlights)
+
+
+
+def profile_rgb_tone(image: np.ndarray, xs: np.ndarray, ys: np.ndarray, shoulder: tuple | None) -> np.ndarray:
+    """Gemella Python di `profile_rgb_tone` in rust/src/develop.rs: il profilo (campioni `xs`, `ys`)
+    con la spalla come dati (highlight_shoulder.SHOULDER) o senza (None)."""
+    highlights = None if shoulder is None else (lambda values: highlight_shoulder.compress_with(values, *shoulder))
+    return _rgb_tone(image, xs, ys, highlights)
+
+
+def _rgb_tone(image: np.ndarray, xs: np.ndarray, ys: np.ndarray,
+              highlights: Callable[[np.ndarray], np.ndarray] | None) -> np.ndarray:
+    top = 1.0 if highlights is None else 16.0  # 16 = il tetto delle luci dell'inversione
+    out = np.clip(image, 0.0, top).astype(np.float32, copy=False)  # senza spalla: ogni canale entro 0..1
+    high = channel_max(out)
+    low = channel_min(out)
+    if highlights is None:
+        high_t = np.interp(high, xs, ys).astype(np.float32)
+        low_t = np.interp(low, xs, ys).astype(np.float32)
+    else:
+        high_t = np.interp(highlights(high), xs, ys).astype(np.float32)
+        low_t = np.interp(highlights(low), xs, ys).astype(np.float32)
+    span = high - low
+    grey = ~(span > 0)[..., None]
+    # Ogni canale resta alla stessa distanza relativa tra il più basso e il più alto:
+    # il più alto diventa high_t, il più basso low_t, quello di mezzo in proporzione.
+    # Sul posto: solo operazioni esatte (- / * +), stesso risultato al byte.
+    out -= low[..., None]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        out /= span[..., None]  # nei pixel grigi viene 0/0: si sostituiscono qui sotto
+    out *= (high_t - low_t)[..., None]
+    out += low_t[..., None]
+    # Pixel grigi (tre canali uguali): semplicemente la curva
+    np.copyto(out, high_t[..., None], where=grey)
+    return out
 
 
 @lru_cache(maxsize=16)

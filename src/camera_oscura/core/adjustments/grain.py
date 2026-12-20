@@ -32,6 +32,7 @@ from functools import lru_cache
 import cv2
 import numpy as np
 
+from camera_oscura.core import native
 from camera_oscura.core.adjustments.registry import (
     PANEL_EFFECTS,
     STAGE_DEVELOPMENT,
@@ -66,8 +67,23 @@ def _layer(height: int, width: int, cells: float, seed: int) -> np.ndarray:
     grid_w = max(2, round(width * cells / long_side))
     grid = rng.standard_normal((grid_h, grid_w), dtype=np.float32)
     layer = cv2.resize(grid, (width, height), interpolation=cv2.INTER_CUBIC)
+    return native.run("grain_normalize", normalize_layer, layer)
+
+
+def normalize_layer(layer: np.ndarray) -> np.ndarray:
+    """Lo strato (contiguo) diviso per il suo scarto. Gemella di `grain_normalize` in Rust."""
     std = float(layer.std(dtype=np.float64))
     return layer / np.float32(std) if std > 0 else layer
+
+
+def combine_field(fine: np.ndarray, coarse: np.ndarray | None, fine_weight: float, coarse_weight: float,
+                  norm: float) -> tuple[np.ndarray, float]:
+    """I due strati (contigui) mescolati e la varianza del campo. Gemella di `grain_combine`."""
+    field = np.float32(fine_weight) * fine
+    if coarse is not None:
+        field += np.float32(coarse_weight) * coarse
+    field /= np.float32(norm)
+    return field, float(np.mean(np.square(field, dtype=np.float64)))
 
 
 # maxsize 2: l'anteprima e un export a piena misura (circa 36 MB) senza ricalcolare a ogni
@@ -78,12 +94,12 @@ def grain_field(height: int, width: int, size: float, roughness: float) -> tuple
     r = roughness / 100.0
     fine_weight, coarse_weight = 1.0 - COARSE_MAX * r, COARSE_MAX * r
     cells = cells_on_long_side(size)
-    field = np.float32(fine_weight) * _layer(height, width, cells, GRAIN_SEED)
-    if coarse_weight > 0:
-        field += np.float32(coarse_weight) * _layer(height, width, cells / COARSE_RATIO, GRAIN_SEED + 1)
-    field /= np.float32(math.hypot(fine_weight, coarse_weight))
+    fine = _layer(height, width, cells, GRAIN_SEED)
+    coarse = _layer(height, width, cells / COARSE_RATIO, GRAIN_SEED + 1) if coarse_weight > 0 else None
+    field, variance = native.run("grain_combine", combine_field, fine, coarse, fine_weight, coarse_weight,
+                                 math.hypot(fine_weight, coarse_weight))
     field.setflags(write=False)
-    return field, float(np.mean(np.square(field, dtype=np.float64)))
+    return field, variance
 
 
 def apply_grain(image: np.ndarray, values: Mapping[str, float], region: Region | None = None) -> np.ndarray:
@@ -98,7 +114,17 @@ def apply_grain(image: np.ndarray, values: Mapping[str, float], region: Region |
         raise ValueError(f"Striscia fuori dall'immagine: righe {first}+{rows} di {total}")
     field, variance = grain_field(total, image.shape[1], values["grain_size"], values["grain_roughness"])
     sigma = MAX_STOPS * amount / 100.0 * math.log(2.0)  # in unità naturali
-    gain = np.exp(np.float32(sigma) * field[first:first + rows] - np.float32(sigma * sigma * variance / 2))
+    rows_field = field[first:first + rows]
+    offset = sigma * sigma * variance / 2
+    if native.rgb_float32(image):
+        return native.run("grain_pixels", grain_pixels, image, rows_field, sigma, offset)
+    return grain_pixels(image, rows_field, sigma, offset)
+
+
+def grain_pixels(image: np.ndarray, field: np.ndarray, sigma: float, offset: float) -> np.ndarray:
+    """`image` (sul posto) per `exp(sigma · field − offset)`, in float32; `field` ha le righe e le
+    colonne dell'immagine. Gemella di `grain_pixels` in Rust."""
+    gain = np.exp(np.float32(sigma) * field - np.float32(offset))
     image *= gain[..., None]
     return image
 

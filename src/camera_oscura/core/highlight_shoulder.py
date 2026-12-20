@@ -67,14 +67,24 @@ _X, _Y = SHOULDER_STOPS[:, 0], SHOULDER_STOPS[:, 1]
 _SLOPES = monotone_slopes(_X, _Y, start_slope=1.0, end_slope=0.0)
 
 
+# La spalla come dati (punti, pendenze, ginocchio in float32): la usa anche la gemella Rust del
+# profilo di resa (rust/src/develop.rs), che non può chiamare una funzione Python.
+SHOULDER = (_X, _Y, _SLOPES, np.float32(2.0 ** _X[0]))
+
+
 def compress(values: np.ndarray) -> np.ndarray:
     """La spalla su valori lineari (1,0 = il bianco della curva): sotto la spalla uguali,
     sopra compressi, oltre il massimo misurato 1,0. Il risultato sta sempre in 0..1."""
+    return compress_with(values, *SHOULDER)
+
+
+def compress_with(values: np.ndarray, x: np.ndarray, y: np.ndarray, slopes: np.ndarray,
+                  knee: np.float32) -> np.ndarray:
+    """`compress` con la spalla passata come dati (SHOULDER)."""
     values = np.asarray(values, dtype=np.float32)
     out = np.clip(values, 0.0, 1.0)  # dove la spalla non agisce, o in fondo: com'era
-    knee = np.float32(2.0 ** _X[0])
     above = values > knee
     if np.any(above):
         stops = np.log2(values[above].astype(np.float64))
-        out[above] = np.where(stops >= _X[-1], 1.0, np.exp2(hermite(_X, _Y, _SLOPES, np.minimum(stops, _X[-1]))))
+        out[above] = np.where(stops >= x[-1], 1.0, np.exp2(hermite(x, y, slopes, np.minimum(stops, x[-1]))))
     return out

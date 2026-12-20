@@ -25,7 +25,7 @@ const BAND: usize = 8;
 /// thread, con 8 thread ogni riduzione è più veloce che con 16 (6022 -> 2160: 12,9 contro 14,5
 /// ms). Un gruppo nostro, non quello globale di rayon: il numero non dipende da altri moduli.
 /// Se non si crea, si usa quello globale (il risultato non cambia, solo il tempo).
-fn pool() -> Option<&'static rayon::ThreadPool> {
+pub(crate) fn pool() -> Option<&'static rayon::ThreadPool> {
     static POOL: OnceLock<Option<rayon::ThreadPool>> = OnceLock::new();
     POOL.get_or_init(|| rayon::ThreadPoolBuilder::new().num_threads(num_cpus::get_physical().max(1)).build().ok())
         .as_ref()

@@ -21,6 +21,16 @@ MODAL_HARD_LIMIT_S = 60.0
 
 
 @pytest.fixture(autouse=True)
+def _engine_from_environment():
+    """Ogni test parte con il motore della variabile CAMERA_OSCURA_ENGINE: senza, Python
+    come sempre; con `rust` tutta la suite gira sul motore Rust (i test che cambiano motore lo
+    rimettono a posto qui, al test dopo)."""
+    from camera_oscura.core import native
+    native.configure(None)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _free_windows():
     """Dopo ogni test le finestre si cancellano davvero e il foglio di stile dell'app si toglie
     Senza: close() + deleteLater() senza un ciclo di eventi non liberano nulla, e ogni

@@ -3,6 +3,25 @@
 All notable changes to Camera Oscura are listed here.
 Versions follow the form `MAJOR.MINOR.PATCH`, with pre-releases shown as `-beta.N` or `-rc.N`.
 
+## 0.2.0-beta.2
+
+### Changed
+- The Rust engine (Settings › Advanced, still off by default) now does most of the work on the
+  pixels: conversion, development, grain, measuring a roll, and preparing the data of DNG, TIFF
+  and JPEG files. Before, it only resized images. The results are identical to the Python engine,
+  byte for byte, on the one PC it was checked on (see the known limits in the release notes).
+  Python stays the usual engine, and you can go back to it at any time.
+- Importing and re-measuring a roll read the next scan while the current one is being worked on,
+  with either engine. This keeps at most one more scan in memory.
+- In Develop, when you move to another frame or grab a slider, work on frames you are no longer
+  waiting for stops sooner.
+
+### Fixed
+- `error.log` no longer fills with "Windows fatal exception: code 0x8001010d" blocks when a
+  screen reader or a similar program reads the windows. Windows had already handled them; when
+  the app closes normally, one line with their number is left instead. Real crashes are still
+  recorded in full.
+
 ## 0.2.0-beta.1
 
 ### Added

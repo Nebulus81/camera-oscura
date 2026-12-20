@@ -27,6 +27,8 @@ from pathlib import Path
 import numpy as np
 import rawpy
 
+from camera_oscura.core import native
+
 # Il valore massimo dei dati a 16 bit restituiti da LibRaw.
 _MAX_16BIT = 65535.0
 
@@ -90,10 +92,18 @@ def load_linear(path: str | Path, half_size: bool = False) -> LinearImage:
             # fotogramma del rullino usa la stessa scala e resta confrontabile.
             adjust_maximum_thr=0.0,
         )
-    pixels = rgb16.astype(np.float32)
-    del rgb16
-    pixels /= np.float32(_MAX_16BIT)  # sul posto: una copia in meno a piena risoluzione
+    if rgb16.dtype == np.uint16 and rgb16.ndim == 3 and rgb16.flags.c_contiguous:
+        pixels = native.run("unit_float", _unit_float, rgb16)
+    else:
+        pixels = _unit_float(rgb16)
     return LinearImage(pixels=pixels, info=info)
+
+
+def _unit_float(rgb16: np.ndarray) -> np.ndarray:
+    """Dati a 16 bit -> float32 0..1 (gemella di `unit_float`, rust/src/measure.rs)."""
+    pixels = rgb16.astype(np.float32)
+    pixels /= np.float32(_MAX_16BIT)  # sul posto: una copia in meno a piena risoluzione
+    return pixels
 
 
 def embedded_preview(path: str | Path) -> bytes | None:

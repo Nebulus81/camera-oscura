@@ -69,12 +69,25 @@ def area_resize(pixels: np.ndarray, width: int, height: int) -> np.ndarray:
     return cv2.resize(pixels, (width, height), interpolation=cv2.INTER_AREA)
 
 
+def tiff_data(pixels: np.ndarray) -> np.ndarray:
+    """16 bit del TIFF ProPhoto: valori limitati a 0..1, gamma del profilo, arrotondati."""
+    if pixels.dtype == np.float32 and pixels.ndim == 3 and pixels.flags.c_contiguous:
+        # la gemella Rust copre il float32 contiguo (quello dell'app): il resto resta a numpy
+        return native.run("tiff_data", _tiff_data, pixels, icc.PROPHOTO_GAMMA)
+    return _tiff_data(pixels, icc.PROPHOTO_GAMMA)
+
+
+def _tiff_data(pixels: np.ndarray, gamma: float) -> np.ndarray:
+    """Gemella Python di `tiff_data` in rust/src/encode.rs (identica al byte in float32)."""
+    return np.round(icc.encode(pixels, gamma) * 65535).astype(np.uint16)
+
+
 def write_tiff(path: str | Path, prophoto: np.ndarray, long_side: int | None = None,
                metadata: RollMetadata | None = None) -> None:
     """TIFF 16 bit ProPhoto RGB con profilo incorporato, senza nitidezza; i metadati del
     rullino nell'XMP (tag 700)."""
     pixels = resize_long_side(prophoto, long_side)
-    encoded = np.round(icc.encode(pixels, icc.PROPHOTO_GAMMA) * 65535).astype(np.uint16)
+    encoded = tiff_data(pixels)
     tags = []
     if metadata is not None:
         tags += camera_tags(*make_model(metadata))  # fotocamera a pellicola

@@ -66,9 +66,18 @@ def test_compiled_module_matches():
 
 
 def test_rust_functions_switched_on():
-    """Le funzioni accese, ognuna confermata identica al byte alla gemella Python (la riduzione,
-    tests/test_rust_resize.py). Cambiare l'elenco = cambiare questo test di proposito."""
-    assert native.RUST_FUNCTIONS == frozenset({"area_resize"})
+    """Le funzioni accese, ognuna confermata identica al byte alla gemella Python (la
+    riduzione, tests/test_rust_resize.py; lo sviluppo, tests/test_rust_develop.py; la
+    conversione, tests/test_rust_convert.py; la grana, tests/test_rust_grain.py; la misura
+    del rullino e la lettura RAW, tests/test_rust_measure.py; la codifica dei file,
+    tests/test_rust_encode.py). Cambiare l'elenco
+    = cambiare questo test di proposito."""
+    assert native.RUST_FUNCTIONS == frozenset({"area_resize", "profile_rgb_tone", "tone_pixels", "presence_pixels",
+                                               "flat_field_divide", "frame_maps", "canvas_maps", "divide_base",
+                                               "invert_pixels", "channel_balance_pixels", "density_percentiles",
+                                               "density_median", "grain_normalize", "grain_combine",
+                                               "grain_pixels", "block_average", "tile_stats", "run_stats",
+                                               "unit_float", "srgb_encode", "tiff_data", "dng_data"})
 
 
 # --------------------------------------------------------------------------- modulo mancante o rovinato
@@ -195,6 +204,31 @@ def test_rust_error_during_work_falls_back_once(monkeypatch, error):
     assert len(lines) == 1 and native.ERR_CALL_FAILED in lines[0] and "double" in lines[0]
     native.configure(native.ENGINE_RUST, env={})  # al riavvio si riprova
     assert native.run("double", python_double, 4) == 8 and calls == [1, 4]
+
+
+def test_error_that_python_also_gives_keeps_rust_on(monkeypatch):
+    """Se anche Python va in errore con gli stessi ingressi (un ingresso non valido, es. un
+    NaN nei toni), l'errore di Python sale come senza Rust, nessuna riga nel registro e la funzione
+    resta su Rust (non torna a Python fino al riavvio senza motivo)."""
+    calls = []
+
+    def rust_refuses(x):
+        calls.append(x)
+        raise IndexError("rust")
+
+    def python_refuses(x):
+        if x < 0:
+            raise IndexError("python")
+        return x * 2
+
+    lines = []
+    use_fake(monkeypatch, fake_module(double=rust_refuses), ["double"])
+    native.configure(native.ENGINE_RUST, env={}, report=lines.append)
+    with pytest.raises(IndexError, match="python"):
+        native.run("double", python_refuses, -1)
+    assert lines == [] and "double" not in native._failed
+    assert native.run("double", python_refuses, 2) == 4  # questa volta Rust rotto: ricade, una riga
+    assert calls == [-1, 2] and len(lines) == 1
 
 
 def test_one_failed_function_does_not_stop_the_others(monkeypatch):

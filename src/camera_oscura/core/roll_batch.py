@@ -52,6 +52,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
@@ -67,7 +68,7 @@ from camera_oscura.core.film_profiles import builtin_profiles
 from camera_oscura.core.flat_field import WARN_NOT_BLANK as WARN_FLAT_NOT_BLANK
 from camera_oscura.core.flat_field import FlatField, apply_flat_field, load_flat_field
 from camera_oscura.core.geometry import FrameDetection, GeometrySettings, detect_frame, transform
-from camera_oscura.core.raw_io import load_linear
+from camera_oscura.core.raw_io import LinearImage, load_linear
 from camera_oscura.core.render import Scan
 from camera_oscura.core.roll_analysis import FrameStats, RollAnalysis, analyze_roll, measure_frame, session_base
 
@@ -337,18 +338,51 @@ class MeasuredRoll:
     flats: dict[str, FlatField] = field(default_factory=dict)  # solo i campi piatti usati
     flat_warnings: dict[str, list[str]] = field(default_factory=dict)  # sessione -> avvisi del suo campo piatto
 
-    def scan_for(self, frame: FrameSpec, half_size: bool = False) -> Scan:
+    def scan_for(self, frame: FrameSpec, half_size: bool = False,
+                 read: Callable[[], LinearImage] | None = None) -> Scan:
         """La scansione, pronta per core/render.py: a piena risoluzione, o a metà
-        (`half_size`, per le miniature: fotogramma e campo piatto sono in coordinate relative)."""
+        (`half_size`, per le miniature: fotogramma e campo piatto sono in coordinate relative).
+        `read`: chi la legge, se già avviata altrove (ReadAhead); di partenza `load_linear`."""
         measured = self.frames.get(frame.name)
         if measured is not None and measured.error:  # prima: è il motivo più preciso
             raise RollSpecError(measured.error, str(frame.path))
         if frame.session not in self.session_bases:
             raise RollSpecError(ERR_NO_SESSION_BASE, frame.session)
-        image = load_linear(frame.path, half_size=half_size)
+        image = read() if read is not None else load_linear(frame.path, half_size=half_size)
         return Scan(image.pixels, image.info.xyz_to_camera, measured.detection,
                     self.session_bases[frame.session], flat=self.flats.get(frame.session),
                     roll=self.roll)
+
+
+class ReadAhead:
+    """Le scansioni di un elenco, lette in ordine con la SUCCESSIVA già in lettura in un thread
+    mentre si lavora sull'attuale: LibRaw lascia libero il GIL, quindi la lettura si
+    sovrappone al calcolo; i pixel sono gli stessi. In memoria al più una scansione in più.
+    Uso: `with ReadAhead(percorsi, half_size) as scans: scans.result(0), scans.result(1)…`;
+    `result` rilancia l'errore della lettura (file mancante o illeggibile) come `load_linear`."""
+
+    def __init__(self, paths: list[Path], half_size: bool) -> None:
+        self._paths, self._half = list(paths), half_size
+        self._futures: dict[int, Future] = {}
+        self._pool: ThreadPoolExecutor | None = None
+
+    def __enter__(self) -> ReadAhead:
+        self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="read-ahead")
+        self._start(0)
+        return self
+
+    def __exit__(self, *_exc) -> None:
+        self._pool.shutdown(wait=True, cancel_futures=True)
+        self._futures.clear()
+
+    def _start(self, index: int) -> None:
+        if index < len(self._paths) and index not in self._futures:
+            self._futures[index] = self._pool.submit(load_linear, self._paths[index], half_size=self._half)
+
+    def result(self, index: int) -> LinearImage:
+        self._start(index)
+        self._start(index + 1)
+        return self._futures.pop(index).result()
 
 
 def measure_roll(spec: RollSpec, progress: Callable[[str], None] | None = print) -> MeasuredRoll:
@@ -360,29 +394,9 @@ def measure_roll(spec: RollSpec, progress: Callable[[str], None] | None = print)
     flats = {name: flat for name, flat in loaded.items() if WARN_FLAT_NOT_BLANK not in flat_warnings[name]}
     frames: dict[str, MeasuredFrame] = {}
     crops: dict[str, np.ndarray] = {}
-    for frame in spec.frames:
-        # Una scansione che manca o non si legge non ferma il rullino: resta senza misure
-        try:
-            image = load_linear(frame.path, half_size=True)
-        except Exception as error:  # rawpy dà eccezioni diverse secondo il guasto
-            code = ERR_SCAN_MISSING if not frame.path.is_file() else ERR_SCAN_UNREADABLE
-            frames[frame.name] = MeasuredFrame(frame, None, None, None, (), code)
-            say(f"{frame.name}: {code} ({type(error).__name__})")
-            continue
-        scan, m = image.pixels, image.info.xyz_to_camera
-        flat = flats.get(frame.session)
-        corrected = apply_flat_field(scan, flat) if flat is not None else scan
-        auto = find_base_auto(corrected, m, uniform_light=flat is not None)
-        detection = detect_frame(scan, m, find_base_auto(scan, m, wide=True).base)
-        if detection.found and auto.base is not None:
-            cropped = transform(corrected, detection, GeometrySettings())
-            step = max(1, max(cropped.shape[:2]) // ANALYSIS_SIDE)
-            crops[frame.name] = np.ascontiguousarray(cropped[::step, ::step])
-            del cropped
-        warnings = tuple(detection.warnings() + auto.warnings())
-        frames[frame.name] = MeasuredFrame(frame, detection, auto.base, None, warnings)
-        say(f"{frame.name}: {', '.join(warnings) or 'nessun avviso'}")
-        del image, scan, corrected
+    with ReadAhead([frame.path for frame in spec.frames], half_size=True) as scans:
+        for index, frame in enumerate(spec.frames):
+            _measure_frame(frame, scans, index, flats, frames, crops, say)
 
     bases: dict[str, FilmBase] = {}
     base_warnings: dict[str, list[str]] = {}
@@ -410,6 +424,31 @@ def measure_roll(spec: RollSpec, progress: Callable[[str], None] | None = print)
             frames[name] = replace(frames[name], stats=stats[name])
     roll = analyze_roll(stats)
     return MeasuredRoll(spec, frames, bases, base_warnings, roll, flats, flat_warnings)
+
+
+def _measure_frame(frame: FrameSpec, scans: ReadAhead, index: int, flats: dict[str, FlatField],
+                   frames: dict[str, MeasuredFrame], crops: dict[str, np.ndarray], say) -> None:
+    """Fotogramma trovato, base e ritaglio per l'analisi di un fotogramma (dentro `measure_roll`)."""
+    # Una scansione che manca o non si legge non ferma il rullino: resta senza misure
+    try:
+        image = scans.result(index)
+    except Exception as error:  # rawpy dà eccezioni diverse secondo il guasto
+        code = ERR_SCAN_MISSING if not frame.path.is_file() else ERR_SCAN_UNREADABLE
+        frames[frame.name] = MeasuredFrame(frame, None, None, None, (), code)
+        say(f"{frame.name}: {code} ({type(error).__name__})")
+        return
+    scan, m = image.pixels, image.info.xyz_to_camera
+    flat = flats.get(frame.session)
+    corrected = apply_flat_field(scan, flat) if flat is not None else scan
+    auto = find_base_auto(corrected, m, uniform_light=flat is not None)
+    detection = detect_frame(scan, m, find_base_auto(scan, m, wide=True).base)
+    if detection.found and auto.base is not None:
+        cropped = transform(corrected, detection, GeometrySettings())
+        step = max(1, max(cropped.shape[:2]) // ANALYSIS_SIDE)
+        crops[frame.name] = np.ascontiguousarray(cropped[::step, ::step])
+    warnings = tuple(detection.warnings() + auto.warnings())
+    frames[frame.name] = MeasuredFrame(frame, detection, auto.base, None, warnings)
+    say(f"{frame.name}: {', '.join(warnings) or 'nessun avviso'}")
 
 
 # ---------------------------------------------------------------------------

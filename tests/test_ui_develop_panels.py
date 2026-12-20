@@ -629,13 +629,18 @@ def _settled(app, develop, seconds: float = 30) -> bool:
 def _expected_before(window, develop) -> np.ndarray:
     """Il "prima" calcolato a parte: la conversione in cache del fotogramma (mai ricalcolata:
     `make` fallisce) sviluppata con TUTTI i cursori al valore di partenza."""
+    return _expected_preview(window, develop, before_settings(develop.edit))
+
+
+def _expected_preview(window, develop, settings) -> np.ndarray:
+    """L'anteprima calcolata a parte: la conversione in cache del fotogramma (mai ricalcolata)
+    sviluppata con `settings`."""
     from camera_oscura.catalog.previews import display_srgb
     from camera_oscura.core.render import DEST_PREVIEW, develop as develop_pixels
     from camera_oscura.core.settings_io import without_conversion_sliders
 
     def must_be_cached():
         raise AssertionError("la conversione dovrebbe essere già in cache")
-    settings = before_settings(develop.edit)
     _, _, measures_key = develop._roll_inputs()
     preview = window.catalog.previews.preview(
         develop.frames[develop.name].path, without_conversion_sliders(settings), must_be_cached,
@@ -849,6 +854,38 @@ def test_frame_and_compare_changes_mid_drag(app, window, tmp_path, errors):
     assert shown and develop.preview.compare == COMPARE_BEFORE and develop.preview.left is not None
     assert np.array_equal(_bits(develop.preview.positive), _bits(to_qimage(shown[-1].positive)))
     assert np.array_equal(_bits(develop.preview.left), _expected_before(window, develop))
+
+
+@needs_roll
+def test_engine_switched_mid_drag(app, window, tmp_path, errors):
+    """Trascinamento con il motore cambiato a ogni movimento (Python e Rust alternati,
+    mentre il thread dell'anteprima calcola) e cambio di fotogramma a metà: nessun errore, e
+    l'anteprima finale è identica a quella calcolata a parte con Python."""
+    from camera_oscura.core import native
+    if not native.probe().available:
+        pytest.skip("modulo Rust compilato non disponibile")
+    roll_id = _import(app, window, _copy_scans(tmp_path / "scans"))
+    window.open_in_develop(roll_id, "scan_03")
+    _shown(app, window)
+    develop, panel = window.develop, window.develop.panel
+    assert _settled(app, develop)
+    slider = panel.sliders["contrast"].slider
+    start = _handle(slider)
+    QTest.mousePress(slider, Qt.LeftButton, pos=start)
+    try:
+        for step in range(1, 9):
+            native.configure(native.ENGINES[step % 2], env={})
+            QTest.mouseMove(slider, QPoint(start.x() + 8 * step, start.y()))
+            app.processEvents()
+            if step == 4:
+                window.actions["next"].trigger()  # a metà trascinamento
+        QTest.mouseRelease(slider, Qt.LeftButton, pos=QPoint(start.x() + 64, start.y()))
+        assert develop.name == "scan_04"
+        assert _settled(app, develop, 60)
+        assert develop.edit.adjustments["contrast"] != 0
+    finally:
+        native.configure(native.ENGINE_PYTHON, env={})
+    assert np.array_equal(_bits(develop.preview.positive), _expected_preview(window, develop, develop.edit))
 
 
 @needs_roll

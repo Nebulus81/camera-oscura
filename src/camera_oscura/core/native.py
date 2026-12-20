@@ -23,19 +23,47 @@ from __future__ import annotations
 import importlib
 import os
 import threading
+
+import numpy as np
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from types import ModuleType
 
 MODULE_NAME = "camera_oscura_rs"
 # Sale insieme a INTERFACE_VERSION in rust/src/lib.rs a ogni firma o significato cambiato
-INTERFACE_VERSION = 2
+INTERFACE_VERSION = 7
 ENGINE_ENV = "CAMERA_OSCURA_ENGINE"
 ENGINE_PYTHON, ENGINE_RUST = "python", "rust"
 ENGINES = (ENGINE_PYTHON, ENGINE_RUST)
 # Funzioni che possono usare Rust (ognuna identica al byte alla sua gemella Python)
 RUST_FUNCTIONS: frozenset[str] = frozenset({
     "area_resize",  # riduzione per area a 3 canali (core/export/files.resize_long_side)
+    # sviluppo dei pixel (rust/src/develop.rs)
+    "profile_rgb_tone",  # profilo di resa con la spalla delle luci (core/rendering_profiles.py)
+    "tone_pixels",  # Contrasto, Luci, Ombre, Bianchi, Neri (core/adjustments/basic.py)
+    "presence_pixels",  # Vividezza e Saturazione (core/adjustments/basic.py)
+    # conversione dei pixel (rust/src/convert.rs)
+    "density_percentiles",  # livelli del fotogramma (core/inversion.py)
+    "density_median",  # densità mediana (core/roll_analysis.py)
+    "flat_field_divide",  # divisione per il campo piatto (core/flat_field.py)
+    "frame_maps",  # mappe della geometria del fotogramma (core/geometry/transform.py)
+    "canvas_maps",  # mappe della geometria della scansione intera (core/geometry/transform.py)
+    "divide_base",  # divisione per la base (core/film_base.py)
+    "invert_pixels",  # inversione (core/inversion.py)
+    "channel_balance_pixels",  # bilanciamento canali (core/adjustments/channel_balance.py)
+    # grana (rust/src/grain.rs; core/adjustments/grain.py)
+    "grain_normalize",  # strato di rumore diviso per il suo scarto
+    "grain_combine",  # strati mescolati e varianza del campo
+    "grain_pixels",  # positivo moltiplicato per la grana
+    # misura del rullino e lettura RAW (rust/src/measure.rs)
+    "block_average",  # media di blocchi (core/film_base_auto.py)
+    "tile_stats",  # mediana e percentili dei quadratini (core/film_base_auto.py)
+    "run_stats",  # statistiche per colonna del rilevamento (core/geometry/detection.py)
+    "unit_float",  # dati a 16 bit di LibRaw -> float32 0..1 (core/raw_io.py)
+    # codifica dei file (rust/src/encode.rs)
+    "srgb_encode",  # curva sRGB (core/color.py: JPEG, schermo, istogramma)
+    "tiff_data",  # 16 bit del TIFF (core/export/files.py)
+    "dng_data",  # 16 bit del DNG e valori oltre 1 (core/export/dng.py)
 })
 
 ERR_MISSING = "native_missing"  # il modulo non c'è (PC di sviluppo senza Rust, file tolto)
@@ -135,12 +163,22 @@ def run(name: str, python_function: Callable, *args, **kwargs):
     except (KeyboardInterrupt, SystemExit):
         raise
     except BaseException as error:  # anche il panic di Rust (PanicException deriva da BaseException)
+        # se anche Python non riesce con gli stessi ingressi (es. un NaN nei toni), il
+        # problema è dell'ingresso, non di Rust: l'errore di Python sale come senza Rust e la
+        # funzione resta su Rust (nessuna riga nel registro)
+        result = python_function(*args, **kwargs)
         with _lock:
             first = name not in _failed
             _failed.add(name)
         if first:
             _note(ERR_CALL_FAILED, f"{name}: {type(error).__name__}: {error}")
-        return python_function(*args, **kwargs)
+        return result
+
+
+def rgb_float32(image) -> bool:
+    """Gli ingressi che le funzioni Rust dei pixel accettano: float32, altezza x larghezza x 3.
+    Gli altri restano su Python."""
+    return isinstance(image, np.ndarray) and image.dtype == np.float32 and image.ndim == 3 and image.shape[2] == 3
 
 
 def _rust_function(name: str) -> Callable | None:

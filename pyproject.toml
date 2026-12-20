@@ -7,7 +7,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "camera-oscura"
-version = "0.2.0b1"  # unica fonte; forma mostrata e numeri dei file in src/camera_oscura/version.py
+version = "0.2.0b2"  # unica fonte; forma mostrata e numeri dei file in src/camera_oscura/version.py
 description = "From camera-scanned film negatives to finished photos: a JPEG to share, or a DNG for Lightroom."
 readme = "README.md"
 requires-python = ">=3.11"

@@ -24,6 +24,7 @@ from collections.abc import Mapping
 
 import numpy as np
 
+from camera_oscura.core import native
 from camera_oscura.core.adjustments.registry import (
     PANEL_CHANNEL_BALANCE,
     STAGE_CONVERSION,
@@ -47,16 +48,24 @@ def channel_gamma(slider: float) -> float:
 
 
 def apply_channel_balance(image: np.ndarray, values: Mapping[str, float]) -> np.ndarray:
-    for key, _, index in _CHANNELS:
-        slider = values[f"balance_{key}"]
-        if slider == 0:
+    # L'esponente di ogni canale in float32 (None = cursore a zero: il canale non si tocca)
+    gammas = [None if values[f"balance_{key}"] == 0 else float(np.float32(channel_gamma(values[f"balance_{key}"])))
+              for key, _, _ in _CHANNELS]
+    if native.rgb_float32(image):
+        return native.run("channel_balance_pixels", channel_balance_pixels, np.ascontiguousarray(image), gammas)
+    return channel_balance_pixels(image, gammas)
+
+
+def channel_balance_pixels(image: np.ndarray, gammas: list[float | None]) -> np.ndarray:
+    """Gemella Python di `channel_balance_pixels` in rust/src/convert.rs: la curva a
+    potenza di ogni canale con il suo esponente (None = canale invariato). Lavora sul posto
+    (registry.apply passa già una copia) e restituisce l'immagine."""
+    for index, gamma in enumerate(gammas):
+        if gamma is None:
             continue
         channel = image[..., index]
         # I valori negativi (rumore sotto il nero) mantengono il segno.
-        np.copyto(
-            channel,
-            np.sign(channel) * np.power(np.abs(channel), np.float32(channel_gamma(slider))),
-        )
+        np.copyto(channel, np.sign(channel) * np.power(np.abs(channel), np.float32(gamma)))
     return image
 
 

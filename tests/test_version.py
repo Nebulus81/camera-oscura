@@ -47,8 +47,8 @@ def test_malformed_version_gives_a_clear_error(bad):
 
 def test_installed_version_is_the_one_in_pyproject():
     declared = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
-    assert v.installed_version() == declared == "0.2.0b1"
-    assert v.app_version() == "0.2.0-beta.1"
+    assert v.installed_version() == declared == "0.2.0b2"
+    assert v.app_version() == "0.2.0-beta.2"
 
 
 def test_bad_installed_version_shows_a_question_mark_but_stops_the_export(monkeypatch):
@@ -67,8 +67,8 @@ def _cli(*args):
 
 
 def test_command_for_the_build():
-    assert _cli("display").stdout.strip() == "0.2.0-beta.1"
-    assert _cli("file").stdout.strip() == "0.2.0.1"
+    assert _cli("display").stdout.strip() == "0.2.0-beta.2"
+    assert _cli("file").stdout.strip() == "0.2.0.2"
 
 
 @pytest.mark.parametrize("args", [("display", "0.2.0-beta1"), ("file", "0.2"), ("nonsense",), ()])

@@ -34,6 +34,7 @@ from pathlib import Path
 import numpy as np
 import tifffile
 
+from camera_oscura.core import native
 from camera_oscura.core.color import XYZ_D50_TO_PROPHOTO
 from camera_oscura.core.export.metadata import RollMetadata, make_model
 from camera_oscura.core.export.xmp import development_xmp
@@ -98,6 +99,19 @@ def write_rendered_dng(path: str | Path, rendered, compress: bool = False,
                      make=make, model=model)
 
 
+def dng_data(pixels: np.ndarray) -> tuple[float, np.ndarray]:
+    """Percentuale dei valori oltre 1 e 16 bit del DNG (valori limitati a 0..1)."""
+    if pixels.dtype == np.float32 and pixels.ndim == 3 and pixels.flags.c_contiguous:
+        # la gemella Rust copre il float32 contiguo (quello dell'app): il resto resta a numpy
+        return native.run("dng_data", _dng_data, pixels)
+    return _dng_data(pixels)
+
+
+def _dng_data(pixels: np.ndarray) -> tuple[float, np.ndarray]:
+    """Gemella Python di `dng_data` in rust/src/encode.rs (identica al byte in float32)."""
+    return float((pixels > 1.0).mean() * 100), np.round(np.clip(pixels, 0.0, 1.0) * 65535).astype(np.uint16)
+
+
 def write_linear_dng(
     path: str | Path,
     pixels: np.ndarray,
@@ -139,8 +153,7 @@ def write_linear_dng(
     if pixels.ndim != 3 or pixels.shape[2] != 3:
         raise ValueError("Servono pixel nella forma altezza x larghezza x 3")
 
-    clipped_percent = float((pixels > 1.0).mean() * 100)
-    data = np.round(np.clip(pixels, 0.0, 1.0) * 65535).astype(np.uint16)
+    clipped_percent, data = dng_data(pixels)
 
     tags = [
         (_TAG_ORIENTATION, "H", 1, orientation, True),  # 1 = nessuna rotazione

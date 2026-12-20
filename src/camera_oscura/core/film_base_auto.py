@@ -36,6 +36,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from camera_oscura.core import native
 from camera_oscura.core.color import camera_neutral
 from camera_oscura.core.film_base import FilmBase, Region, measure_base
 
@@ -191,6 +192,14 @@ def average_blocks(pixels: np.ndarray, factor: int) -> np.ndarray:
     La fascia finale che non riempie un blocco intero viene ignorata."""
     if factor == 1:
         return pixels
+    # Rust solo su float32 contiguo: altrove numpy può sommare in un altro ordine
+    if native.rgb_float32(pixels) and pixels.flags.c_contiguous:
+        return native.run("block_average", _average_blocks, pixels, factor)
+    return _average_blocks(pixels, factor)
+
+
+def _average_blocks(pixels: np.ndarray, factor: int) -> np.ndarray:
+    """Gemella Python di `block_average` (rust/src/measure.rs)."""
     h, w = pixels.shape[0] // factor, pixels.shape[1] // factor
     blocks = pixels[: h * factor, : w * factor].reshape(h, factor, w, factor, 3)
     return blocks.mean(axis=(1, 3), dtype=np.float32)
@@ -208,10 +217,19 @@ def _tiles(small: np.ndarray):
         .transpose(0, 2, 1, 3, 4)
         .reshape(rows, cols, size * size, 3)
     )
-    median = np.median(tiles, axis=2)
-    p10, p90 = np.percentile(tiles, [10, 90], axis=2)
+    if tiles.dtype == np.float32:
+        median, p10, p90 = native.run("tile_stats", _tile_stats, tiles)
+    else:
+        median, p10, p90 = _tile_stats(tiles)
     variation = np.max((p90 - p10) / 2.563 / np.maximum(median, 1e-9), axis=2)
     return tiles, median, variation, size
+
+
+def _tile_stats(tiles: np.ndarray):
+    """Mediana, 10° e 90° percentile di ogni quadratino (gemella di `tile_stats`, rust/src/measure.rs)."""
+    median = np.median(tiles, axis=2)
+    p10, p90 = np.percentile(tiles, [10, 90], axis=2)
+    return median, p10, p90
 
 
 def _orange(median: np.ndarray, xyz_to_camera: np.ndarray) -> np.ndarray:

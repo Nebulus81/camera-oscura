@@ -32,6 +32,7 @@ from dataclasses import asdict, dataclass, fields
 import cv2
 import numpy as np
 
+from camera_oscura.core import native
 from camera_oscura.core.geometry.detection import FrameDetection
 
 MAX_ANGLE = 45.0  # gradi: raddrizzamento manuale massimo
@@ -224,7 +225,7 @@ def apply_geometry(pixels: np.ndarray, plan: GeometryPlan) -> np.ndarray:
             return turn_and_flip(out, plan)
 
     out = np.empty((plan.height, plan.width) + pixels.shape[2:], dtype=pixels.dtype)
-    _remap_strips(pixels, out, plan.source_points, cv2.BORDER_CONSTANT)
+    _remap_strips(pixels, out, plan, cv2.BORDER_CONSTANT)
     return turn_and_flip(out, plan)
 
 
@@ -334,30 +335,37 @@ def apply_canvas(pixels: np.ndarray, plan: CanvasPlan) -> np.ndarray:
     if (width, height) != (plan.width, plan.height):
         raise ValueError("Il piano è stato preparato per un'immagine di altre dimensioni")
     out = np.empty_like(pixels)
-    _remap_strips(pixels, out, plan.source_points, cv2.BORDER_REPLICATE)
+    _remap_strips(pixels, out, plan, cv2.BORDER_REPLICATE)
     return out
 
 
-def _remap_strips(pixels: np.ndarray, out: np.ndarray, source_points, border: int) -> None:
-    """Riempie `out` campionando `pixels` (cubico) nei punti dati da `source_points(x, y)`
-    per i centri dei pixel di `out`, STRIP_ROWS righe per volta (memoria limitata)."""
+def _remap_strips(pixels: np.ndarray, out: np.ndarray, plan: GeometryPlan | CanvasPlan, border: int) -> None:
+    """Riempie `out` campionando `pixels` (cubico) nei punti dati da `plan.source_points(x, y)`
+    per i centri dei pixel di `out`, STRIP_ROWS righe per volta (memoria limitata). Le mappe
+    di una striscia vengono da `remap_maps` (in Rust, se si può)."""
     height, width = out.shape[:2]
-    xs = (np.arange(width, dtype=np.float64) + 0.5)[None, :]
+    name = "frame_maps" if isinstance(plan, GeometryPlan) else "canvas_maps"
     for start in range(0, height, STRIP_ROWS):
         stop = min(height, start + STRIP_ROWS)
-        # Una riga di x e una colonna di y al posto delle griglie intere: i conti
-        # sono per punto, quindi gli stessi valori; ciò che dipende da una sola coordinata si
-        # calcola una volta per colonna o per riga.
-        ys = (np.arange(start, stop, dtype=np.float64) + 0.5)[:, None]
-        sx, sy = np.broadcast_arrays(*source_points(xs, ys))
-        # In OpenCV il centro del pixel i sta in i (non in i+0,5).
+        map_x, map_y = native.run(name, remap_maps, plan, width, start, stop)
         out[start:stop] = cv2.remap(
-            pixels, (sx - 0.5).astype(np.float32), (sy - 0.5).astype(np.float32),
-            interpolation=cv2.INTER_CUBIC, borderMode=border, borderValue=0,
+            pixels, map_x, map_y, interpolation=cv2.INTER_CUBIC, borderMode=border, borderValue=0,
         ).reshape(out[start:stop].shape)
     # L'interpolazione cubica può scendere appena sotto zero vicino ai bordi netti:
     # la luce negativa non esiste, quindi la fermiamo a zero (sopra, nessun limite).
     np.maximum(out, 0, out=out)
+
+
+def remap_maps(plan: GeometryPlan | CanvasPlan, width: int, start: int, stop: int) -> tuple[np.ndarray, np.ndarray]:
+    """Gemella Python di `frame_maps` / `canvas_maps` in rust/src/convert.rs: per i
+    centri dei pixel delle righe start..stop (larghezza `width`) i punti della scansione da
+    campionare, float32, nel sistema di OpenCV (centro del pixel i in i, non in i+0,5)."""
+    # Una riga di x e una colonna di y al posto delle griglie intere: i conti sono
+    # per punto, quindi gli stessi valori.
+    xs = (np.arange(width, dtype=np.float64) + 0.5)[None, :]
+    ys = (np.arange(start, stop, dtype=np.float64) + 0.5)[:, None]
+    sx, sy = np.broadcast_arrays(*plan.source_points(xs, ys))
+    return (sx - 0.5).astype(np.float32), (sy - 0.5).astype(np.float32)
 
 
 def _unit_homography(quad: np.ndarray) -> np.ndarray:

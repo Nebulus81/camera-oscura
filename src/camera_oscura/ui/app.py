@@ -9,6 +9,7 @@ from PySide6.QtCore import QEvent, QObject, QSettings, Qt, QTimer
 from PySide6.QtGui import QFont, QIcon
 from PySide6.QtWidgets import QAbstractItemView, QAbstractScrollArea, QAbstractSpinBox, QApplication, QComboBox, QWidget
 
+from camera_oscura.ui.crash import drop_handled_native_noise
 from camera_oscura.ui.event_router import route_events
 from camera_oscura.ui.language import chosen_language, install_translation, start_again
 from camera_oscura.ui.main_window import MainWindow
@@ -149,6 +150,7 @@ def main() -> int:
     window = MainWindow(prefs)
     window.show_saved()
     code = app.exec()
+    drop_handled_native_noise()  # prima del riavvio: la sessione nuova scrive nello stesso registro
     if window.restart_requested:  # "Restart now" dopo il cambio di lingua
         start_again()
     return code

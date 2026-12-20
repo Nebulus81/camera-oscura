@@ -50,6 +50,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from camera_oscura.core import native
 from camera_oscura.core.raw_io import load_linear
 
 SHAPE_LONG_SIDE = 300  # la forma salvata: circa 300 pixel sul lato lungo
@@ -186,36 +187,39 @@ def apply_flat_field(pixels: np.ndarray, flat: FlatField) -> np.ndarray:
             f"Il campo piatto ha proporzioni diverse dalla scansione "
             f"({flat.aspect:.3f} contro {w / h:.3f}): fotocamera o orientamento diversi?"
         )
+    small = flat.shape
+    x0, x1, tx = _axis(w, small.shape[1], w * flat.coverage[0])
+    i0, i1, ty = _axis(h, small.shape[0], h * flat.coverage[1])
+    if native.rgb_float32(pixels) and native.rgb_float32(small):
+        return native.run("flat_field_divide", flat_field_divide, np.ascontiguousarray(pixels),
+                          np.ascontiguousarray(small), x0, x1, tx, i0, i1, ty)
+    return flat_field_divide(pixels, small, x0, x1, tx, i0, i1, ty)
+
+
+def flat_field_divide(pixels: np.ndarray, small: np.ndarray, x0: np.ndarray, x1: np.ndarray, tx: np.ndarray,
+                      i0: np.ndarray, i1: np.ndarray, ty: np.ndarray) -> np.ndarray:
+    """Gemella Python di `flat_field_divide` in rust/src/convert.rs: la scansione divisa
+    per la forma `small` ingrandita (interpolazione lineare: per colonna x0, x1, tx e per riga i0,
+    i1, ty, da `_axis`), a strisce di STRIP_ROWS righe. Restituisce una copia float32."""
+    h = pixels.shape[0]
     out = np.empty(pixels.shape, dtype=np.float32)
+    tx = tx[None, :, None]
     for y0 in range(0, h, STRIP_ROWS):
         y1 = min(h, y0 + STRIP_ROWS)
-        np.divide(pixels[y0:y1], gain_rows(flat, h, w, y0, y1), out=out[y0:y1])
+        t = ty[y0:y1, None, None]
+        rows = small[i0[y0:y1]] * (1 - t) + small[i1[y0:y1]] * t  # (righe richieste) x sw x 3
+        np.divide(pixels[y0:y1], rows[:, x0] * (1 - tx) + rows[:, x1] * tx, out=out[y0:y1])
     return out
 
 
-def gain_rows(flat: FlatField, height: int, width: int, y0: int, y1: int) -> np.ndarray:
-    """Le righe y0..y1 della forma ingrandita a height x width (interpolazione lineare).
+def _axis(size: int, small_size: int, covered: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Per ogni pixel di un lato: i due campioni vicini della forma piccola e il peso del secondo.
 
-    La forma copre la parte di inquadratura divisa in blocchi interi
-    (flat.coverage); l'ultima fascia, più sottile di un blocco, prende il valore
-    del bordo.
-    """
-    small = flat.shape
-    sh, sw, _ = small.shape
-    cover_w = width * flat.coverage[0]
-    cover_h = height * flat.coverage[1]
-    # In orizzontale: una sola interpolazione per tutte le righe della forma piccola
-    xs = _positions(width, sw, cover_w)
-    x0 = np.floor(xs).astype(int)
-    x1 = np.minimum(x0 + 1, sw - 1)
-    tx = (xs - x0).astype(np.float32)[None, :, None]
-    # In verticale: solo le righe richieste
-    ys = _positions(height, sh, cover_h)[y0:y1]
-    i0 = np.floor(ys).astype(int)
-    i1 = np.minimum(i0 + 1, sh - 1)
-    ty = (ys - i0).astype(np.float32)[:, None, None]
-    rows = small[i0] * (1 - ty) + small[i1] * ty  # (righe richieste) x sw x 3
-    return rows[:, x0] * (1 - tx) + rows[:, x1] * tx
+    La forma copre la parte di inquadratura divisa in blocchi interi (flat.coverage); l'ultima
+    fascia, più sottile di un blocco, prende il valore del bordo."""
+    pos = _positions(size, small_size, covered)
+    first = np.floor(pos).astype(np.int64)
+    return first, np.minimum(first + 1, small_size - 1), (pos - first).astype(np.float32)
 
 
 def _positions(size: int, small_size: int, covered: float) -> np.ndarray:

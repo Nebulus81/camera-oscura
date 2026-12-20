@@ -102,8 +102,12 @@ class VibranceTable:
     gain: np.ndarray  # len(values) x len(saturation)
     shift: np.ndarray
 
+    def rows(self, value: float) -> tuple[np.ndarray, np.ndarray]:
+        """Guadagno e spostamento sulla griglia `saturation` per il valore `value` del cursore."""
+        return _between(self.values, value, self.gain), _between(self.values, value, self.shift)
+
     def at(self, value: float, saturation: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        gain, shift = _between(self.values, value, self.gain), _between(self.values, value, self.shift)
+        gain, shift = self.rows(value)
         return (np.interp(saturation, self.saturation, gain).astype(np.float32),
                 np.interp(saturation, self.saturation, shift).astype(np.float32))
 
