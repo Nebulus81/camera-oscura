@@ -26,7 +26,9 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QPoint, QRect, QRectF, QSettings, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QCursor, QImage, QPainter, QPen, QPixmap, QTransform
+from PySide6.QtGui import (
+    QAccessible, QAccessibleAnnouncementEvent, QColor, QCursor, QImage, QPainter, QPen, QPixmap, QTransform,
+)
 from PySide6.QtWidgets import (
     QAbstractButton, QApplication, QButtonGroup, QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QListWidgetItem,
     QMenu, QMessageBox, QPushButton, QScrollArea, QStyle, QStyleOptionToolButton, QStylePainter,
@@ -34,14 +36,19 @@ from PySide6.QtWidgets import (
 )
 
 from camera_oscura.catalog.catalog import PICK, REJECT, UNFLAGGED, Catalog, CatalogError, CatalogFrame
+from camera_oscura.catalog.thumbnails import WARN_CROP_NEEDS_REMEASURE, frame_warnings
 from camera_oscura.core.export.metadata import MetadataError
 from camera_oscura.core.film_profiles import builtin_profiles
 from camera_oscura.core.render import Settings
 from camera_oscura.core.roll_batch import MEASURES_VERSION, RollSpecError
 from camera_oscura.core.controls import GEOMETRY_SLIDERS
+from camera_oscura.core.geometry import FrameDetection, ManualCrop, automatic_crop, plan_geometry
+from camera_oscura.core.raw_io import scan_size
 from camera_oscura.core.settings_io import (
     SettingsError, conversion_dict, settings_to_dict, without_conversion_sliders,
 )
+from camera_oscura.ui.develop.crop_lines import LINE_KEY, LINES_KEY, TURN_KEY, stored_line, stored_lines, stored_turns
+from camera_oscura.ui.develop.crop_view import CropView
 from camera_oscura.ui.develop.filmstrip import Filmstrip
 from camera_oscura.ui.develop.panels import EDIT_ADJUSTMENT, EDIT_GEOMETRY, DevelopPanel, apply_edit
 from camera_oscura.ui.develop.preview import (
@@ -53,9 +60,11 @@ from camera_oscura.ui.develop.preview_job import (
 from camera_oscura.ui.develop.roll_panel import RollPanel, date_formats
 from camera_oscura.ui.library.contact_sheet import ROLE_EDITED, ROLE_LABEL, ROLE_NAME, ROLE_PICK, ROLE_WARN
 from camera_oscura.ui.library.page import (
-    build_frame_menu, roll_edits, sheet_pixmap, warning_text, warning_texts,
+    JOB_PLATE_READY_MS, JobPlate, build_frame_menu, bulleted, roll_edits, sheet_pixmap, show_in_folder, warning_text,
+    warning_texts,
 )
 from camera_oscura.ui import motion
+from camera_oscura.ui.keys import native_keys
 from camera_oscura.ui.prefs import pref_bool
 from camera_oscura.ui.themes.theme import keyboard_focus
 from camera_oscura.ui.widgets.elided import ElidedLabel, FitCombo, SideZone
@@ -90,6 +99,62 @@ class FrameDataStep:
     """Un passo di Ctrl+Z sui dati propri del fotogramma: com'erano prima. Le
     impostazioni dei pannelli sono un passo `Settings`; tutti e due nella stessa storia."""
     own: dict
+
+
+@dataclass(eq=False)
+class PasteStep:
+    """Un passo di Ctrl+Z su "Paste crop": per ogni fotogramma il ritaglio di prima e quello
+    incollato. È UN oggetto solo nella storia di tutti quei fotogrammi: si annulla intero da
+    qualunque di loro."""
+    crops: dict[str, tuple[ManualCrop | None, ManualCrop | None]]
+
+
+def _without_paste(step, name: str, before: ManualCrop | None, after: ManualCrop | None):
+    """Un passo fatto DOPO un incolla ormai annullato: non deve rimettere il ritaglio incollato."""
+    if isinstance(step, Settings) and step.geometry.manual_crop == after:
+        return replace(step, geometry=replace(step.geometry, manual_crop=before))
+    if isinstance(step, PasteStep) and name in step.crops and step.crops[name][0] == after:
+        step.crops[name] = (before, step.crops[name][1])
+    return step
+
+
+class NotePlate(JobPlate):
+    """L'esito di "Paste crop": come "Roll ready." della Libreria, appena sopra la barra in basso
+    (`bar_top`: dove comincia); esce da solo, più tardi se il testo è lungo. Non ferma il mouse."""
+
+    def __init__(self, preview: QWidget, bar_top) -> None:
+        super().__init__(preview)
+        self.bar_top = bar_top
+        self.label.setWordWrap(True)
+        self.label.setAlignment(Qt.AlignCenter)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+
+    def say(self, text: str) -> None:
+        self.ready_timer.setInterval(min(NOTE_MAX_MS, max(JOB_PLATE_READY_MS, NOTE_MS_PER_CHAR * len(text))))
+        self.finish(text)
+        QAccessible.updateAccessibility(QAccessibleAnnouncementEvent(self, text))  # senza focus: letto a voce
+
+    def place(self, lift: float = 0.0) -> None:
+        text = self.label.fontMetrics().horizontalAdvance(self.label.text()) + 4
+        self.label.setFixedWidth(max(1, min(text, NOTE_WIDTH, self.parentWidget().width() - 60)))
+        self.label.setFixedHeight(self.label.heightForWidth(self.label.width()))
+        self.adjustSize()
+        self.move((self.parentWidget().width() - self.width()) // 2,
+                  self.bar_top() - self.height() - NOTE_GAP + round(lift))
+        self.raise_()
+
+    def _make_room(self, height: int) -> None:
+        pass
+
+
+# Ritagliando si mostra la scansione intera: un ritaglio grande quanto lei tiene accese
+# prospettiva e curvatura come nel ritaglio vero
+WHOLE_SCAN = ManualCrop(0.5, 0.5, 1.0, 1.0)
+WHOLE_SIDE = 0.999  # un ritaglio automatico più grande di così è la scansione intera
+SAME_SHAPE = 0.01  # copia del ritaglio: proporzioni delle scansioni uguali entro l'1%
+NOTE_GAP, NOTE_WIDTH = 8, 520  # riquadro dell'esito: px sopra la barra, larghezza massima del testo
+NOTE_MS_PER_CHAR, NOTE_MAX_MS = 60, 10000  # quanto resta: il tempo di leggerlo
+SKIPPED_SHOWN = 5  # nomi delle foto saltate scritti nell'esito, poi "…"
 OPTIMIZED_KEY = "develop/optimized"
   # anteprima ottimizzata (2560 px) o a piena risoluzione
 STRIP_FILTER_KEY = "develop/strip_filter"  # striscia: tutti / non scartati / scelti
@@ -420,11 +485,14 @@ class DevelopPage(QWidget):
         # Fotogrammi ruotati o modificati: miniatura da rifare, per rullino (si rifanno con le
         # code di quel rullino; tornando su un rullino lasciato, ripartono)
         self._stale: dict[int, set[str]] = {}
-        self._thumb_sent: dict[tuple[int, str], dict] = {}  # impostazioni dell'ultima miniatura chiesta
+        # Miniature girate sul posto mentre il lavoro in background ne scriveva: il suo prossimo
+        # risultato per loro non vale (può aver scritto tra due rotazioni)
+        self._turned: set[tuple[int, str]] = set()
         self.last_frame: dict[int, str] = {}
         # Il menu dei rullini sta nella testata e vale per la pagina mostrata: la finestra dice
         # quale rullino mostrare (None = quello dello Sviluppo)
         self.picker_roll = None
+        self._crops: dict[str, ManualCrop] = {}  # ritagli a mano del rullino (avvisi della striscia)
         self._edits: dict[str, list[str]] = {}  # fotogrammi modificati del rullino (segno sulla striscia)  # ultimo fotogramma guardato per rullino (menu "Roll:")
         self.job = PreviewJob(catalog.previews if catalog is not None else None, self)
         self.job.finished.connect(self._show_result)
@@ -469,6 +537,7 @@ class DevelopPage(QWidget):
         self._undo: dict[tuple[int, str], list[Settings]] = {}
         self._redo: dict[tuple[int, str], list[Settings]] = {}
         self._last_step: tuple | None = None
+        self.copied_crop: tuple[ManualCrop, tuple[int, int]] | None = None  # "Copy crop": ritaglio, misura della scansione
 
         col = QHBoxLayout(self)
         col.setContentsMargins(0, 0, 0, 0)
@@ -491,6 +560,14 @@ class DevelopPage(QWidget):
         self.plate = self._build_pvbar()
         self.preview.set_toolbar(self.plate)
         self.preview.zoomChanged.connect(lambda _zoomed: self._show_zoom())
+        self.cropping = False  # si sta ritagliando a mano (crop_view davanti all'anteprima)
+        self.crop_view = CropView(self.preview)
+        self.crop_view.finished.connect(self.end_crop)
+        self.crop_view.set_lines(stored_lines(self.settings), stored_line(self.settings))
+        self.crop_view.line_turns = stored_turns(self.settings)
+        self.crop_view.lineTurned.connect(lambda key, turn: self.settings.setValue(TURN_KEY.format(key), turn))
+        self.crop_view.lineChosen.connect(lambda key: self.settings.setValue(LINE_KEY, key))
+        self.note = NotePlate(self.preview, self._bar_top)
 
         self.filmstrip = Filmstrip()
         self.filmstrip.currentItemChanged.connect(self._strip_changed)
@@ -516,6 +593,19 @@ class DevelopPage(QWidget):
         self.panel = DevelopPanel(self.settings)
         self.panel.edited.connect(self._edited)
         self.panel.rotateRequested.connect(self.rotate)
+        self.panel.cropRequested.connect(lambda on: self.start_crop() if on else self.end_crop(True))
+        self.panel.rulerRequested.connect(self._ruler)
+        self.panel.copyCropRequested.connect(self.copy_crop)
+        self.panel.pasteCropRequested.connect(self.paste_selected)
+        self.panel.pasteMenuRequested.connect(self._show_paste_menu)
+        self.panel.automaticRequested.connect(self.automatic_crop)
+        self.filmstrip.itemSelectionChanged.connect(self._show_paste)
+        self._show_paste()
+        self.panel.remeasureRequested.connect(self.remeasure)
+        self.crop_view.rulerChanged.connect(self.panel.set_ruler)
+        self.crop_view.changed.connect(
+            lambda: self.panel.geometry_sliders["angle"].set_value(self.crop_view.shown_angle()))
+        self.crop_view.changed.connect(self._show_automatic)
         right_col.addWidget(self.panel)
         # Pannelli chiudibili e ridimensionabili: Dati 260–420 px, Regolazioni 290–440
         self.left_panel = SidePanel(LEFT_KEY, self.tr("Data"), LEFT, self.roll_panel, settings, *LEFT_WIDTHS)
@@ -614,9 +704,9 @@ class DevelopPage(QWidget):
         # costruzione, e misurate prima "Fit" diventerebbe "…")
         plate.on_show = self._size_zoom_buttons
         self.zoom_group.button(0).setToolTip(self.tr("The whole frame fits the preview area (Z)"))
-        self.zoom_group.button(1).setToolTip(self.tr(
+        self.zoom_group.button(1).setToolTip(native_keys(self.tr(
             "100% = one pixel of the preview on one pixel of the screen (Z: Fit and the last level). "
-            "Ctrl + wheel zooms where the mouse is; drag to move the photo."))
+            "Ctrl + wheel zooms where the mouse is; drag to move the photo.")))
         self.zoom_group.idClicked.connect(
             lambda i: self.preview.set_level(None if i == 0 else self.preview.last_level))
         self.zoom_menu_button = QToolButton()
@@ -732,6 +822,11 @@ class DevelopPage(QWidget):
         for key, action in self.zoom_actions.items():
             action.setChecked(key == level if level is not None else key is None)
 
+    def set_crop_lines(self, keys: list[str]) -> None:
+        """Quali linee per comporre stanno nel menu del ritaglio e nel giro di O (Impostazioni)."""
+        self.settings.setValue(LINES_KEY, " ".join(keys))
+        self.crop_view.set_lines(stored_lines(self.settings), stored_line(self.settings))
+
     def set_optimized(self, on: bool) -> None:
         """"Optimized preview" (pannellino e Impostazioni › Develop, una sola preferenza): spenta
         si calcola dalla scansione intera; ogni fotogramma di nuovo."""
@@ -752,6 +847,7 @@ class DevelopPage(QWidget):
     def set_colors(self, colors: dict[str, str]) -> None:
         self.filmstrip.set_colors(colors)
         self.panel.set_colors(colors)
+        self.crop_view.set_colors(colors)
         self.roll_panel.set_colors(colors)
         self.splitter.set_colors(colors)
         for swatch in self.backgrounds.buttons():
@@ -795,6 +891,238 @@ class DevelopPage(QWidget):
         except OSError:  # cartella bloccata un attimo: resta in memoria, si riscrive alla prossima volta
             pass
 
+    # ------------------------------------------------------------------ ritaglio a mano
+    def toggle_crop(self) -> None:
+        """R: comincia; di nuovo R conferma, come in Lightroom."""
+        if self.cropping:
+            self.end_crop(True)
+        else:
+            self.start_crop()
+
+    def start_crop(self, ruler: bool = False) -> None:
+        """La scansione intera con il rettangolo da spostare, dal ritaglio a mano che c'è già o da
+        quello automatico. Le impostazioni cambiano solo alla conferma (`end_crop`)."""
+        ready = (self.edit is not None and self.edit_error is None and self.can_rotate()
+                 and self.preview.positive is not None)
+        size = scan_size(self.frames[self.name].path) if ready else None
+        if size is None:
+            self._refresh_panels()  # il pulsante premuto torna spento
+            return
+        if self.compare != COMPARE_NONE:
+            self.set_compare(COMPARE_NONE)
+        self._set_before_view(False)
+        geometry = self.edit.geometry
+        automatic = automatic_crop(self._detection(), geometry, *size)
+        self.cropping = True
+        self.filmstrip.pick_for(self.crop_view)
+        self.crop_view.start(size, self._turns(size), geometry.flip, geometry.manual_crop or automatic, automatic)
+        self.crop_view.set_ruler(ruler)
+        self._cover_view_bar(True)
+        self._refresh_panels()
+        self._request_preview(keep=True, draft=True)  # subito piccola, poi intera
+        self.final_timer.start()
+
+    def end_crop(self, apply: bool, request: bool = True) -> None:
+        """Fine del ritaglio: confermato (un passo di Ctrl+Z) o annullato. Cambiando fotogramma,
+        pagina o chiudendo l'app si conferma: solo Esc e Annulla buttano via il ritaglio.
+        `request` = si resta qui: pannelli e anteprima si aggiornano."""
+        if not self.cropping:
+            return
+        self.cropping = False
+        self.filmstrip.pick_for(None)
+        view, crop, placeholder = self.crop_view, None, None
+        # Non toccato: nulla cambia, anche con "Auto crop" spento
+        if apply and view.touched and self.edit is not None and self.edit_error is None:
+            crop = view.engine_crop()
+        if crop is not None and crop != self.edit.geometry.manual_crop:
+            placeholder = view.cropped()
+            self._last_step = None  # sempre un passo a sé
+            self._remember_step(self.edit, ("crop", ""))
+            self.edit = apply_edit(self.edit, EDIT_GEOMETRY, "manual_crop", crop)
+            self.dirty = True
+            self.thumb_timer.start()
+        focused = view.isAncestorOf(QApplication.focusWidget()) or view.hasFocus()
+        view.hide()
+        self._cover_view_bar(False)
+        if not request:
+            return
+        if focused:
+            self.preview.setFocus(Qt.OtherFocusReason)
+        if placeholder is not None:  # finché il motore non dà la sua
+            self.preview.set_images(placeholder, None, COMPARE_NONE, draft=True)
+        self._refresh_panels()
+        self._request_preview(keep=True)
+
+    def _cover_view_bar(self, covered: bool) -> None:
+        """Sotto il ritaglio il pannellino della vista non deve ricevere il focus con Tab."""
+        for widget in (self.plate, self.preview.reopen_tab):
+            widget.setEnabled(not covered)
+        if not self.note.isHidden():  # l'altra barra può essere più alta o più bassa
+            self.note.place(self.note.lift)
+
+    def _bar_top(self) -> int:
+        """Dove comincia la barra in basso che si vede: del ritaglio, della vista o la linguetta."""
+        if self.cropping:
+            return self.crop_view.plate.y()
+        bar = next((w for w in (self.plate, self.preview.reopen_tab) if not w.isHidden()), None)
+        return self.preview.height() if bar is None else bar.y()
+
+    def _ruler(self, on: bool) -> None:
+        if self.cropping:
+            self.crop_view.set_ruler(on)
+            self.crop_view.setFocus(Qt.OtherFocusReason)
+        else:
+            self.start_crop(ruler=True)
+
+    def automatic_crop(self) -> None:
+        """"Back to automatic": via il ritaglio a mano (annullabile con Ctrl+Z)."""
+        if self.edit is None:
+            return
+        if self.edit.geometry.manual_crop is None:
+            self.end_crop(False)
+            return
+        self.end_crop(False, request=False)
+        self._edited(EDIT_GEOMETRY, "manual_crop", None)
+
+    def _detection(self) -> FrameDetection | None:
+        """Il fotogramma trovato dalla misura (None = non misurato)."""
+        measures = self._roll_inputs()[1]
+        frames = measures.get("frames", {}) if isinstance(measures, dict) else {}
+        data = frames.get(self.name, {}).get("detection")
+        return None if data is None else FrameDetection.from_dict(data)
+
+    def _turns(self, size: tuple[int, int]) -> int:
+        return plan_geometry(self._detection(), self.edit.geometry, *size).quarter_turns
+
+    def copy_crop(self) -> None:
+        """Il ritaglio che si vede: quello che si sta scegliendo, anche non toccato; fuori dal
+        ritaglio (Ctrl+Shift+C) quello a mano o l'automatico. Resta in memoria finché non se ne
+        copia un altro. Nessuna impostazione cambia."""
+        if self.edit is None or self.edit_error is not None or not self.can_rotate():
+            return
+        size, geometry = scan_size(self.frames[self.name].path), self.edit.geometry
+        if size is None:
+            return
+        crop = self.crop_view.engine_crop() if self.cropping else geometry.manual_crop
+        if crop is None and geometry.crop:
+            crop = automatic_crop(self._detection(), geometry, *size)
+            if min(crop.width, crop.height) > WHOLE_SIDE:  # fotogramma non trovato: si vede la scansione intera
+                crop = None
+        if crop is None:
+            self.note.say(self.tr("This photo is not cropped: nothing to copy."))
+            return
+        self.copied_crop = (crop, size)
+        self._show_paste()
+        self.note.say(self.tr("Crop copied."))
+
+    def _paste_names(self) -> list[str]:
+        """Dove incolla il pulsante: i fotogrammi selezionati se sono più di uno, se no quello
+        mostrato. Scelti mentre si ritagliava, contano sempre i selezionati."""
+        names = self.selected_names()
+        return names if len(names) > 1 or self.filmstrip.picked else [self.name] if self.name else []
+
+    def _show_paste(self) -> None:
+        self.panel.set_paste(self.copied_crop is not None, len(self._paste_names()))
+
+    def _show_paste_menu(self) -> None:
+        menu, button = self.paste_menu(), self.panel.paste_more
+        menu.setAttribute(Qt.WA_DeleteOnClose)
+        menu.popup(button.mapToGlobal(QPoint(button.width() - menu.sizeHint().width(), button.height() + 3)))
+
+    def paste_menu(self) -> QMenu:
+        """Incolla sui fotogrammi selezionati nella striscia o su tutto il rullino."""
+        menu = QMenu(self)
+        names = self._paste_names()
+        if len(names) > 1:
+            menu.addAction(self.tr("To the {0} selected frames").format(len(names)), lambda: self.paste_crop(names))
+        menu.addAction(self.tr("To the whole roll ({0})").format(len(self.frames)),
+                       lambda: self.paste_crop(list(self.frames)))
+        return menu
+
+    def paste_selected(self) -> None:
+        """Il pulsante del pannello e Ctrl+Shift+V."""
+        if self.copied_crop is None:
+            if self.name is not None:
+                self.note.say(native_keys(self.tr("Copy a crop first (Ctrl+Shift+C).")))
+            return
+        self.paste_crop(self._paste_names())
+
+    def paste_crop(self, names: list[str]) -> None:
+        """Il ritaglio copiato (posizione, misura e angolo sulla scansione) su questi fotogrammi;
+        rotazione e Rifletti restano i loro. Saltate, e dette, le scansioni con altre proporzioni
+        e quelle che non si leggono."""
+        if self.copied_crop is None or self.edit is None or self.edit_error is not None or not self.can_rotate():
+            return
+        self.end_crop(True)  # un ritaglio in corso resta un passo a sé: Ctrl+Z lo ritrova
+        crop, size = self.copied_crop
+        other_shape, unreadable, pasted = [], [], []
+        for name in names:
+            there = scan_size(self.frames[name].path) if self.frames[name].exists else None
+            try:
+                self.catalog.frame_settings(self.roll_id, name)  # non si leggono: saltata, e detta
+            except SettingsError:
+                there = None
+            if there is None:
+                unreadable.append(name)
+            elif abs(there[0] * size[1] / (there[1] * size[0]) - 1) > SAME_SHAPE:
+                other_shape.append(name)
+            else:
+                pasted.append(name)
+        previous = self._set_crops(dict.fromkeys(pasted, crop))
+        if previous:  # lo stesso passo in tutti, e in quello mostrato anche se non è cambiato
+            shown = self.edit.geometry.manual_crop
+            step = PasteStep({self.name: (shown, shown), **{name: (old, crop) for name, old in previous.items()}})
+            for name in step.crops:
+                self._add_step((self.roll_id, name), step)
+            self._last_step = None
+        text = [self.tr("Crop pasted on 1 frame.") if len(pasted) == 1 else
+                self.tr("Crop pasted on {0} frames.").format(len(pasted))]
+        for skipped, why in ((other_shape, self.tr("Skipped, their scan has other proportions: {0}.")),
+                             (unreadable, self.tr("Skipped, their scan or settings cannot be read: {0}."))):
+            if skipped:
+                text.append(why.format(", ".join(skipped[:SKIPPED_SHOWN]) + ("…" if len(skipped) > SKIPPED_SHOWN else "")))
+        if previous:
+            text.append(native_keys(self.tr("Ctrl+Z undoes it.")))
+        self.note.say(" ".join(text))
+
+    def _set_crops(self, crops: dict[str, ManualCrop | None]) -> dict[str, ManualCrop | None]:
+        """Mette (o toglie: None) il ritaglio a mano su questi fotogrammi, anche quello mostrato;
+        restituisce quello che avevano i fotogrammi cambiati."""
+        self.flush_save()  # quello mostrato si rilegge dal catalogo
+        previous = {}
+        for name, crop in crops.items():
+            if name not in self.frames:  # tolto dal rullino nel frattempo
+                continue
+            try:
+                settings = self.catalog.frame_settings(self.roll_id, name)
+            except SettingsError:
+                continue
+            if settings.geometry.manual_crop == crop:
+                continue
+            previous[name] = settings.geometry.manual_crop
+            self._set_stale(self.roll_id, add=[name])  # prima "da rifare", come flush_save
+            settings = apply_edit(settings, EDIT_GEOMETRY, "manual_crop", crop)
+            self.catalog.set_frame_settings(self.roll_id, name, settings)
+            if name == self.name:
+                self.edit = settings
+        if previous:
+            self.refresh_frames()
+            self.thumb_timer.start()
+        if self.name in previous:
+            self._set_before_view(False)
+            self._refresh_panels()
+            self._request_preview(keep=True)
+        return previous
+
+    def _message(self, text: str, action: str = "") -> None:
+        """Un messaggio al posto della foto: non c'è più nulla da ritagliare."""
+        self.end_crop(False, request=False)
+        self.preview.set_message(text, action)
+
+    def _dragging(self) -> bool:
+        """Un cursore, il bordo di un pannello o il ritaglio sono premuti: niente lavori pesanti."""
+        return self.panel.dragging() or self.splitter.dragging() or self.crop_view.dragging
+
     # ------------------------------------------------------------------ confronto
     def set_compare(self, mode: str) -> None:
         """Solo positivo (COMPARE_NONE), Negativo | Positivo o Prima / Dopo. Negativo e
@@ -814,7 +1142,7 @@ class DevelopPage(QWidget):
         "prima" (la foto come importata), premuto di nuovo il "dopo". La vista divisa resta solo
         sul pulsante B | A. Con una vista divisa accesa si spegne e si passa al
         "prima" intero, così `\\` fa sempre la stessa cosa; ripremuto, il "dopo" senza divisione."""
-        if self.name is None:
+        if self.name is None or self.cropping:
             return  # nessun fotogramma: il messaggio al centro resta
         if self.compare != COMPARE_NONE:
             self.set_compare(COMPARE_NONE)
@@ -833,6 +1161,8 @@ class DevelopPage(QWidget):
 
     def _compare_mode(self) -> str:
         """Il confronto da calcolare: il "prima" intero di `\\` usa lo stesso del B | A."""
+        if self.cropping:
+            return COMPARE_NONE
         return COMPARE_BEFORE if self.before_view else self.compare
 
     # ------------------------------------------------------------------ Esc, annulla
@@ -842,7 +1172,9 @@ class DevelopPage(QWidget):
     def escape(self) -> bool:
         """Esc: esce da una modalità della vista, la più recente per prima (il "prima" intero,
         la tendina, lo zoom). False = nulla da chiudere."""
-        if self.before_view:
+        if self.cropping:
+            self.end_crop(False)
+        elif self.before_view:
             self._set_before_view(False)
             self._request_preview(keep=True)
         elif self.compare != COMPARE_NONE:
@@ -864,10 +1196,35 @@ class DevelopPage(QWidget):
         self._last_step = (self.edit_key, what, now)
         if last is not None and last[:2] == (self.edit_key, what) and now - last[2] < HISTORY_MERGE_S:
             return
-        undo = self._undo.setdefault(self.edit_key, [])
-        undo.append(previous)
+        self._add_step(self.edit_key, previous)
+
+    def _add_step(self, key: tuple[int, str], step: Settings | FrameDataStep | PasteStep) -> None:
+        undo = self._undo.setdefault(key, [])
+        undo.append(step)
         del undo[:-HISTORY_STEPS]
-        self._redo.pop(self.edit_key, None)
+        self._redo.pop(key, None)
+
+    def _restore_paste(self, step: PasteStep, source: dict, target: dict) -> None:
+        """Annulla o rifà un incolla su TUTTI i suoi fotogrammi. Dove nel frattempo il ritaglio è
+        stato cambiato a mano resta quello; le altre regolazioni fatte dopo non si toccano."""
+        undoing = source is self._undo
+        now = self.catalog.manual_crops(self.roll_id)
+        changed = {name: before if undoing else after for name, (before, after) in step.crops.items()
+                   if name in self.frames and now.get(name) == (after if undoing else before)}
+        self._set_crops(changed)
+        for name, (before, after) in step.crops.items():
+            key = (self.roll_id, name)
+            steps = source.get(key, [])
+            if steps and steps[-1] is step:
+                steps.pop()
+                target.setdefault(key, []).append(step)
+            elif undoing and step in steps:  # qui ci sono modifiche fatte dopo: restano, senza l'incolla
+                at = steps.index(step)
+                steps[at:] = [_without_paste(later, name, before, after) for later in steps[at + 1:]]
+                self._redo.pop(key, None)
+            elif not undoing and name in changed:
+                self._add_step(key, step)
+        self._last_step = None
 
     def _restore_step(self, source: dict, target: dict) -> None:
         steps = source.get(self.edit_key)
@@ -889,15 +1246,24 @@ class DevelopPage(QWidget):
             return
         if self.edit_error is not None or not self.can_rotate():
             return
+        if isinstance(steps[-1], PasteStep):
+            self.flush_save()
+            self._restore_paste(steps[-1], source, target)
+            return
         target.setdefault(self.edit_key, []).append(self.edit)
         self.edit = steps.pop()
         self._last_step = None
         self._apply_whole_settings()
 
     def undo(self) -> None:
+        if self.cropping:  # ritagliando: l'ultimo gesto sul rettangolo
+            self.crop_view.undo()
+            return
         self._restore_step(self._undo, self._redo)
 
     def redo(self) -> None:
+        if self.cropping:
+            return
         self._restore_step(self._redo, self._undo)
 
     def reset_all(self) -> None:
@@ -905,6 +1271,7 @@ class DevelopPage(QWidget):
         (rotazione compresa), annullabile con Ctrl+Z."""
         if self.edit is None or self.edit_error is not None or not self.can_rotate():
             return
+        self.end_crop(False)
         defaults = self.catalog.default_settings(*self.edit_key)
         if settings_to_dict(defaults) == settings_to_dict(self.edit):
             return
@@ -939,6 +1306,7 @@ class DevelopPage(QWidget):
         key = (self.roll_id, self.name) if self.name is not None else None
         if key == self.edit_key:
             return False
+        self.end_crop(True, request=False)  # del fotogramma di prima
         self.flush_save()
         self._set_before_view(False)  # cambiando fotogramma si torna al "dopo"
         self.edit_key, self.edit_error = key, None
@@ -959,6 +1327,14 @@ class DevelopPage(QWidget):
             self._refresh_panels()  # niente modifiche: i pannelli tornano com'erano
             return
         previous = self.edit
+        slider = kind == EDIT_ADJUSTMENT or key in SLIDER_GEOMETRY
+        crop = self.edit.geometry.manual_crop
+        if (kind, key) == (EDIT_GEOMETRY, "angle") and self.cropping:
+            self.crop_view.set_angle(value)
+            return
+        if (kind, key) == (EDIT_GEOMETRY, "angle") and crop is not None:
+            # l'angolo del ritaglio, nel verso in cui si vede (positivo = foto in senso orario)
+            key, value = "manual_crop", replace(crop, angle=value if self.edit.geometry.flip else 0.0 - value)
         try:
             self.edit = apply_edit(self.edit, kind, key, value)
         except ValueError:  # es. un valore fuori dai limiti del motore: non si applica
@@ -969,7 +1345,7 @@ class DevelopPage(QWidget):
         self._set_before_view(False)  # una regolazione mostra sempre il "dopo" (come Lightroom)
         self.save_timer.start()
         self.thumb_timer.start()  # ricomincia a ogni modifica: la miniatura dopo 1 s fermi
-        if kind != EDIT_ADJUSTMENT and key not in SLIDER_GEOMETRY:
+        if not slider:
             self._refresh_panels()  # es. una spunta cambia anche i valori accanto
             self._request_preview(keep=True)
             return
@@ -1078,12 +1454,31 @@ class DevelopPage(QWidget):
             self.roll_panel.set_roll({}, "", editable=False)
             return
         self.panel.set_settings(self.edit, self._frame_info())
+        self._show_crop_state()
         data = self.catalog.roll_data(self.roll_id)
         number = list(self.frames).index(self.name) + 1
         self.roll_panel.set_roll(data.get("metadata", {}), data["film_profile"],
                                  editable=not self.measuring_text,
                                  frame_label=self.frames[self.name].label or str(number),
                                  own=self.catalog.frame_metadata(self.roll_id, self.name))
+
+    def _show_automatic(self) -> None:
+        """"Back to automatic": acceso con un ritaglio a mano, anche se lo si sta ancora scegliendo."""
+        self.panel.automatic_button.setEnabled(
+            self.edit.geometry.manual_crop is not None or (self.cropping and self.crop_view.touched))
+
+    def _show_crop_state(self) -> None:
+        self._show_paste()
+        self._show_automatic()
+        geometry = self.edit.geometry
+        crop, angle = geometry.manual_crop, None
+        if self.cropping:
+            angle = self.crop_view.shown_angle()
+        elif crop is not None:
+            angle = crop.angle if geometry.flip else 0.0 - crop.angle
+        info = self.catalog.thumbnails.frame_info(self.roll_id, self.name)
+        remeasure = info is not None and WARN_CROP_NEEDS_REMEASURE in frame_warnings(info, crop)
+        self.panel.set_crop_state(self.cropping or crop is not None, self.cropping, self.crop_view.ruler, angle, remeasure)
 
     def _frame_info(self) -> dict:
         """I testi accanto ai comandi (base, campo piatto, livelli, fotogramma trovato) dalle
@@ -1199,7 +1594,7 @@ class DevelopPage(QWidget):
         if self.catalog is None or self.roll_id is None:
             return
         self.frames = {f.name: f for f in self.catalog.frames(self.roll_id)}
-        self._edits = roll_edits(self.catalog, self.roll_id)
+        self._read_edits()
         for row in range(self.filmstrip.count()):
             self._fill_item(self.filmstrip.item(row))
         self._apply_strip_filter()
@@ -1211,7 +1606,7 @@ class DevelopPage(QWidget):
         data = self.catalog.roll_data(self.roll_id)
         profile = builtin_profiles().get(data["film_profile"])
         self.filmstrip.set_film((data.get("metadata") or {}).get("film") or (profile.name if profile else ""))
-        self._edits = roll_edits(self.catalog, self.roll_id)
+        self._read_edits()
         self.filmstrip.blockSignals(True)
         try:
             self.filmstrip.clear()
@@ -1226,6 +1621,8 @@ class DevelopPage(QWidget):
             self._apply_strip_filter()
         finally:
             self.filmstrip.blockSignals(False)
+        if self.cropping:
+            self.filmstrip.pick_for(self.crop_view)  # le righe di prima non valgono più
         self.filmstrip.center_current()
 
     def _fill_item(self, item: QListWidgetItem) -> None:
@@ -1243,7 +1640,18 @@ class DevelopPage(QWidget):
         info = self.catalog.thumbnails.frame_info(self.roll_id, name)
         if info is None:
             return []
-        return list(info.warnings) + ([info.error] if info.error else [])
+        return [*frame_warnings(info, self._crop_of(name)), *([info.error] if info.error else [])]
+
+    def _crop_of(self, name: str) -> ManualCrop | None:
+        """Il ritaglio a mano di un fotogramma: del mostrato quello dei pannelli, forse non ancora salvato."""
+        if self.edit is not None and self.edit_key == (self.roll_id, name):
+            return self.edit.geometry.manual_crop
+        return self._crops.get(name)
+
+    def _read_edits(self) -> None:
+        """Dal catalogo: i fotogrammi modificati e i ritagli a mano del rullino mostrato."""
+        self._edits = roll_edits(self.catalog, self.roll_id)
+        self._crops = self.catalog.manual_crops(self.roll_id)
 
     def _pending_warnings(self, name: str) -> bool:
         """Come nella Libreria: avvisi non ancora presi visione, o scansione mancante."""
@@ -1321,7 +1729,12 @@ class DevelopPage(QWidget):
         names = self.selected_names()
         return build_frame_menu(self, self.set_pick, self._develop_current,
                                 lambda: self.removeFramesRequested.emit(self.roll_id, self.selected_names()),
-                                len(names), bool(names) and not self.measuring_text)
+                                len(names), bool(names) and not self.measuring_text,
+                                turn=self._turn_selected, show=lambda: show_in_folder(self, self.frames[self.name].path),
+                                can_turn=not self.measuring_text and any(self.frames[n].exists for n in names))
+
+    def _turn_selected(self, quarter_turns: int, flip: bool) -> None:
+        self.turn_frames(self.roll_id, self.selected_names(), quarter_turns, flip)
 
     def _develop_current(self) -> None:
         """"Open in Develop" dalla striscia: si è già nello Sviluppo, resta il fotogramma cliccato
@@ -1351,7 +1764,7 @@ class DevelopPage(QWidget):
         self._ensure_edit()
         if self.edit is None or self.edit_error is not None:  # impostazioni illeggibili: nulla si riscrive
             return
-        geometry = replace(self.edit.geometry, rotation=(self.edit.geometry.rotation + quarter_turns) % 4)
+        geometry = self.edit.geometry.turned(quarter_turns)
         self._remember_step(self.edit, ("rotate", ""))
         self.edit = replace(self.edit, geometry=geometry)
         self.dirty = True
@@ -1367,6 +1780,67 @@ class DevelopPage(QWidget):
             placeholder = (self.preview.positive.transformed(turn), left)
         self._request_preview(placeholder)
 
+    def turn_frames(self, roll_id: int, names: list[str], quarter_turns: int = 0, flip: bool = False) -> int:
+        """Gira (+1 = a destra) o specchia più fotogrammi, anche di un rullino non mostrato qui
+        (Libreria e tasto destro). Ognuno si annulla da solo con Ctrl+Z. Restituisce
+        quanti sono rimasti com'erano: scansione mancante o impostazioni illeggibili."""
+        if self.catalog is None or roll_id in self.measuring:
+            return len(names)
+        self.end_crop(True)
+        self.flush_save()  # quello mostrato si rilegge dal catalogo
+        frames = {f.name: f for f in self.catalog.frames(roll_id)}
+        changed = []
+        for name in names:
+            if name not in frames or not frames[name].exists:
+                continue
+            try:
+                settings = self.catalog.frame_settings(roll_id, name)
+            except SettingsError:
+                continue
+            geometry = settings.geometry.turned(quarter_turns)
+            if flip:
+                geometry = replace(geometry, flip=not geometry.flip)
+            self._set_stale(roll_id, add=[name])  # prima "da rifare", come flush_save
+            self.catalog.set_frame_settings(roll_id, name, replace(settings, geometry=geometry))
+            self._add_step((roll_id, name), settings)
+            self.catalog.thumbnails.turn_image(roll_id, name, quarter_turns, flip)  # si vede subito
+            if self.job.running:
+                self._turned.add((roll_id, name))
+            changed.append(name)
+        self._last_step = None
+        if changed and roll_id == self.roll_id:
+            self._roll_cache = None
+            self.refresh_frames()
+            self.thumb_timer.start()
+            if self.name in changed:
+                self.edit_key = None  # riletto dal catalogo
+                self._request_preview()
+        elif changed:
+            self._retry_thumbnails(roll_id)
+        return len(names) - len(changed)
+
+    def _retry_thumbnails(self, roll_id: int) -> None:
+        self._others_sent.pop(roll_id, None)
+        self._others_gave_up.discard(roll_id)
+        self.others_timer.start()
+
+    def scans_relinked(self, roll_id: int) -> None:
+        """Scansioni sparite o ritrovate (dalla Libreria): percorsi riletti, miniature in
+        sospeso. Una miniatura che manca si rifà, se la sua foto è stata misurata; se no il rullino si
+        sta già rimisurando (`LibraryPage._resume_if_needed`)."""
+        if roll_id not in self.measuring:
+            store = self.catalog.thumbnails
+            measures = (store.measures(roll_id) or {}).get("frames", {})
+            self._set_stale(roll_id, add=[
+                f.name for f in self.catalog.frames(roll_id)
+                if f.exists and f.name in measures and not measures[f.name].get("error")
+                and not store.image_path(roll_id, f.name).is_file()])
+        if roll_id == self.roll_id:
+            self.open_frame(roll_id, self.name)
+            self.thumb_timer.start()
+        else:
+            self._retry_thumbnails(roll_id)
+
     # ------------------------------------------------------------------ misure e anteprima
     @property
     def measuring_text(self) -> str:
@@ -1379,7 +1853,7 @@ class DevelopPage(QWidget):
         started = roll_id not in self.measuring
         self.measuring[roll_id] = text
         if roll_id == self.roll_id:
-            self.preview.set_message(text, self.tr("Cancel"))
+            self._message(text, self.tr("Cancel"))
             self._update_devbar()
             if started:
                 self._refresh_panels()  # pannelli spenti durante la misura
@@ -1404,6 +1878,7 @@ class DevelopPage(QWidget):
             self.dirty, self.edit_key, self.edit, self.edit_error = False, None, None, None
         self.reload_rolls()
         if roll_id == self.roll_id:
+            self.end_crop(False, request=False)
             self.roll_id, self.name, self.frames = None, None, {}
             self.job.next_number()  # un'anteprima in arrivo non si mostra
             self.filmstrip.clear()
@@ -1417,13 +1892,13 @@ class DevelopPage(QWidget):
         for steps in (self._undo, self._redo):
             for key in [k for k in steps if k[0] == roll_id and k[1] in removed]:
                 del steps[key]
-        for key in [k for k in self._thumb_sent if k[0] == roll_id and k[1] in removed]:
-            del self._thumb_sent[key]
+        self._turned -= {(roll_id, name) for name in removed}
         if roll_id in self._stale:
             self._stale[roll_id] -= removed  # su disco l'ha già fatto il catalogo
         if self.last_frame.get(roll_id) in removed:
             self.last_frame.pop(roll_id)
         if self.edit_key is not None and self.edit_key[0] == roll_id and self.edit_key[1] in removed:
+            self.end_crop(False, request=False)
             self.save_timer.stop()  # niente da salvare per un fotogramma che non c'è più
             self.dirty, self.edit_key, self.edit, self.edit_error = False, None, None, None
         if roll_id != self.roll_id:
@@ -1439,6 +1914,8 @@ class DevelopPage(QWidget):
 
     def remeasure(self) -> None:
         if self.roll_id is not None:
+            self.end_crop(True)  # la misura usa i ritagli salvati
+            self.flush_save()
             self.remeasureRequested.emit(self.roll_id)
 
     def _action(self) -> None:
@@ -1455,7 +1932,7 @@ class DevelopPage(QWidget):
         self.reload_rolls()
         self.panel.set_histogram(None, None)
         self._refresh_panels()
-        self.preview.set_message(self.tr("No frame to develop.\nImport a roll, then open a frame from "
+        self._message(self.tr("No frame to develop.\nImport a roll, then open a frame from "
                                          "the Library (D or double click)."))
 
     def _update_devbar(self) -> None:
@@ -1472,18 +1949,21 @@ class DevelopPage(QWidget):
         codes = self._warning_codes(self.name)
         if not frame.exists:
             codes = ["scan_missing", *[c for c in codes if c != "scan_missing"]]
+        warnings = warning_texts(codes)
         if info is None and not codes:
             text, style = self.tr("Not measured yet"), "chipMuted"
         elif codes:
-            count = len(warning_texts(codes))  # stesso numero delle righe mostrate
+            count = len(warnings)  # stesso numero delle voci mostrate
             text = self.tr("1 warning") if count == 1 else self.tr("{0} warnings").format(count)
             style = "chipWarn"
         else:
-            text, style = self.tr("Frame found") if info.found else self.tr("Frame not found"), (
-                "chipOk" if info.found else "chipWarn")
+            found = info.found or self._crop_of(self.name) is not None  # ritagliato a mano: a posto
+            text, style = self.tr("Frame found") if found else self.tr("Frame not found"), (
+                "chipOk" if found else "chipWarn")
         self.chip.setText(("!  " if style == "chipWarn" else "✓  " if style == "chipOk" else "") + text)
-        self.chip.setToolTip("\n".join(warning_texts(codes)))
-        self.chip.setAccessibleName(text + ". " + self.chip.toolTip())
+        self.chip.setToolTip(bulleted(warnings))
+        self.chip.setAccessibleName(text + ". " + "\n".join(warnings))
+        self.chip.setAccessibleDescription(" ")  # se no i lettori di schermo leggono l'HTML del suggerimento
         if self.chip.objectName() != style:
             self.chip.setObjectName(style)
             self.chip.style().unpolish(self.chip)
@@ -1513,27 +1993,30 @@ class DevelopPage(QWidget):
             return
         self.last_frame[self.roll_id] = self.name
         if self.measuring_text:
-            self.preview.set_message(self.measuring_text, self.tr("Cancel"))
+            self._message(self.measuring_text, self.tr("Cancel"))
             return
         frame = self.frames[self.name]
         number = self.job.next_number()
         if not frame.exists:
             self.panel.set_histogram(None, None)
-            self.preview.set_message(self.tr("The scan is no longer where it was:\n{0}\n\nMove it back, "
-                                             "or remove the roll and import it again. The other frames "
+            self._message(self.tr("The scan is no longer where it was:\n{0}\n\nIf you moved it, open "
+                                             "the Library and choose “Find the folder…”. The other frames "
                                              "of the roll work as usual.").format(frame.path))
             return
         try:
             request = self._make_request(self.name, number)
         except RollSpecError as error:  # es. campo piatto o scatto di base spostati
-            self.preview.set_message(self.tr("The roll cannot be read:\n{0}").format(error.detail))  # mai il codice interno
+            self._message(self.tr("The roll cannot be read:\n{0}").format(error.detail))  # mai il codice interno
             return
         if request is None:
-            self.preview.set_message(
+            self._message(
                 self.tr("The measurements of this roll are missing or from an older version of Camera "
                         "Oscura.\nRe-measure the roll to develop it: picks, rejects and rotations are kept."),
                 self.tr("Re-measure the roll"))
             return
+        if self.cropping:  # rotazione o Rifletti possono essere cambiati
+            size = self.crop_view.scan
+            self.crop_view.set_orientation(self._turns(size), self.edit.geometry.flip)
         cached = self.memory.get(request.key)
         if cached is not None:  # già visto con queste impostazioni: subito
             self.memory.move_to_end(request.key)
@@ -1545,10 +2028,9 @@ class DevelopPage(QWidget):
             return
         if draft:
             request = replace(request, draft=True)
-        elif self.name in self.stale_thumbnails and self.edit_error is None:
+        elif self.name in self.stale_thumbnails and self.edit_error is None and not self.cropping:
             # La miniatura di questo fotogramma dall'anteprima intera appena sviluppata (le
             # impostazioni sono state appena salvate): niente attesa né secondo sviluppo
-            self._thumb_sent[(self.roll_id, self.name)] = settings_to_dict(request.settings)
             request = replace(request, thumbnail_self=True)
         if keep and self.preview.positive is not None:
             pass  # cursore o confronto: resta l'immagine di adesso (etichetta "Computing…" se lungo)
@@ -1589,6 +2071,10 @@ class DevelopPage(QWidget):
                 settings = self.catalog.frame_settings(self.roll_id, name)
             except SettingsError:
                 return None  # vicino con impostazioni illeggibili: non si prepara in anticipo
+        whole = self.cropping and name == self.name and not thumbnails
+        if whole:  # si ritaglia sulla scansione intera
+            settings = replace(settings, frame_only=False,
+                               geometry=replace(settings.geometry, manual_crop=WHOLE_SCAN))
         data = settings_to_dict(settings)
         key = json.dumps([self.roll_id, name, measures_key, data, self._compare_mode(), self.optimized], sort_keys=True)
         conversion_key = self._conversion_key(name, measures_key, settings)
@@ -1597,13 +2083,12 @@ class DevelopPage(QWidget):
             for n in self.stale_thumbnails:
                 if n in self.frames:
                     thumbs[n] = self.catalog.frame_settings(self.roll_id, n, fallback=True)
-                    self._thumb_sent[(self.roll_id, n)] = settings_to_dict(thumbs[n])
                     thumb_keys[n] = self._conversion_key(n, measures_key, thumbs[n])
         spec_frame = next(f for f in spec.frames if f.name == name)
         return PreviewRequest(number, self.roll_id, spec, spec_frame, settings, measures, measures_key,
                               thumbs, self.catalog.thumbnails, key=key, prefetch=prefetch,
                               compare=self._compare_mode(), conversion_key=conversion_key, thumbnail_keys=thumb_keys,
-                              optimized=self.optimized)
+                              optimized=self.optimized, whole=whole)
 
     def _conversion_key(self, name: str, measures_key: str, settings: Settings) -> str:
         """La chiave della conversione in memoria nel thread: senza i cursori di conversione,
@@ -1619,7 +2104,7 @@ class DevelopPage(QWidget):
         self.flush_save()
         if self.stopped or self.name is None or self.measuring_text or not self.stale_thumbnails:
             return
-        if self.job.busy_with_user_request or self.panel.dragging() or self.splitter.dragging():
+        if self.job.busy_with_user_request or self._dragging():
             self.thumb_timer.start()  # prima l'anteprima che l'utente aspetta (e il trascinamento)
             return
         try:
@@ -1636,7 +2121,7 @@ class DevelopPage(QWidget):
         richieste dell'utente); quelle già valide non si toccano."""
         if self.stopped or self.catalog is None:
             return
-        if self.job.running or self.panel.dragging() or self.splitter.dragging():
+        if self.job.running or self._dragging():
             self.others_timer.start()  # prima il lavoro in corso
             return
         for roll in self.catalog.rolls():
@@ -1682,8 +2167,6 @@ class DevelopPage(QWidget):
             return None
         key = hashlib.sha256(json.dumps(measures, sort_keys=True).encode("utf-8")).hexdigest()[:16]
         thumbs = {n: self.catalog.frame_settings(roll_id, n, fallback=True) for n in sorted(names)}
-        for n, settings in thumbs.items():
-            self._thumb_sent[(roll_id, n)] = settings_to_dict(settings)
         return PreviewRequest(-1, roll_id, spec, spec.frames[0], next(iter(thumbs.values())), measures, key,
                               thumbs, self.catalog.thumbnails, prefetch=True, thumbnails_only=True,
                               optimized=self.optimized)
@@ -1705,6 +2188,9 @@ class DevelopPage(QWidget):
 
     def _show_images(self, images: tuple, draft: bool = False) -> None:
         positive, left, compare, histogram, highlights = images
+        if self.cropping:  # la scansione intera; istogramma e luci restano quelli della foto ritagliata
+            self.crop_view.set_image(positive)
+            return
         self.preview.set_images(positive, left, compare, draft=draft)
         self.panel.set_histogram(histogram, highlights)
 
@@ -1714,7 +2200,7 @@ class DevelopPage(QWidget):
         può interrompere e fermerebbe le bozze del trascinamento)."""
         if self.stopped or self.name is None or self.measuring_text or self.job.busy_with_user_request:
             return
-        if self.panel.dragging() or self.splitter.dragging():  # cursore o bordo di un pannello
+        if self._dragging():  # cursore o bordo di un pannello
             self.prefetch_timer.start()  # si riprova dopo
             return
         names = list(self.frames)
@@ -1737,24 +2223,25 @@ class DevelopPage(QWidget):
         if not result.error and not self.stopped:
             self.prefetch_timer.start()  # il prossimo vicino, se manca
 
-    def _thumbnails_made(self, roll_id: int, names) -> None:
-        """Miniature rifatte: tolte da quelle da rifare del LORO rullino (anche se nel frattempo
+    def _thumbnails_made(self, roll_id: int, made: dict[str, Settings]) -> None:
+        """Miniature rifatte, con le impostazioni usate: tolte da quelle da rifare del LORO rullino (anche se nel frattempo
         se ne mostra un altro), poi striscia e provino della Libreria si aggiornano."""
         if self.stopped or roll_id not in {r.id for r in self.catalog.rolls()}:
             return
         done = []
         present = {f.name for f in self.catalog.frames(roll_id)}
-        names = [n for n in names if n in present]  # tolto dal catalogo nel frattempo
+        names = [n for n in made if n in present]  # tolto dal catalogo nel frattempo
         for name in names:
-            sent = self._thumb_sent.pop((roll_id, name), None)
             current = self.catalog.frame_settings(roll_id, name, fallback=True)
-            if sent == settings_to_dict(current):
+            if (roll_id, name) not in self._turned and settings_to_dict(made[name]) == settings_to_dict(current):
                 done.append(name)  # altrimenti cambiato ancora: resta da rifare
         self._set_stale(roll_id, remove=done)
-        if done:
+        turned = {(roll_id, n) for n in names} & self._turned
+        self._turned -= turned
+        if done or turned:
             self._others_sent.pop(roll_id, None)  # progresso: il prossimo invio non è "tornato uguale"
         if roll_id == self.roll_id:  # le modifiche appena salvate: segno "modificato" aggiornato
-            self._edits = roll_edits(self.catalog, self.roll_id)
+            self._read_edits()
         for name in names:
             if roll_id == self.roll_id and name in self.frames:
                 for row in range(self.filmstrip.count()):
@@ -1770,8 +2257,11 @@ class DevelopPage(QWidget):
             return
         if result.error:
             self.panel.set_histogram(None, None)
-            self.preview.set_message(self.tr("The preview could not be made: {0}").format(
+            self._message(self.tr("The preview could not be made: {0}").format(
                 warning_text(result.error)) + (f"\n{result.detail}" if result.detail else ""))
+            return
+        if result.whole != self.cropping:  # bozza chiesta prima di cominciare o finire il ritaglio
+            self._remember(result)
             return
         self._show_images(self._remember(result), draft=result.draft)
         if not result.draft:
@@ -1788,6 +2278,7 @@ class DevelopPage(QWidget):
             # Un campo dei dati del rullino in modifica: si salva ORA. Il suo "modifica finita"
             # arriverebbe quando perde il focus, cioè dopo la chiusura del catalogo
             self.roll_panel.commit()
+        self.end_crop(True, request=False)
         self.flush_save()
         self.stopped = True
         self.prefetch_timer.stop()

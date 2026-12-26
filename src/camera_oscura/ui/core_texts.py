@@ -63,8 +63,8 @@ TEXTS = (
     QT_TRANSLATE_NOOP("core", 'If the strip was photographed standing up, turns the frame a quarter clockwise. It does not detect portrait photos: turn those with the rotate buttons.'),
     QT_TRANSLATE_NOOP("core", 'Flip'),
     QT_TRANSLATE_NOOP("core", 'Mirrors the image left to right, for scans taken from the emulsion side.'),
-    QT_TRANSLATE_NOOP("core", 'Manual angle'),
-    QT_TRANSLATE_NOOP("core", 'Straightens by hand, in degrees, on top of the automatic straightening. Positive turns clockwise.'),
+    QT_TRANSLATE_NOOP("core", 'Angle'),
+    QT_TRANSLATE_NOOP("core", 'Straightens the photo by hand, in degrees. Positive turns clockwise.'),
     QT_TRANSLATE_NOOP("core", 'Inset'),
     QT_TRANSLATE_NOOP("core", 'How much is trimmed inside the frame edge on each side, to hide the soft border of the frame.'),
 )

@@ -127,7 +127,7 @@ def test_filters_do_not_move_with_counts(app, window, tmp_path, errors, monkeypa
     lib = _library(app, window, tmp_path, width)
     shapes = []
     for counts in ([0] * 5, [1, 1, 0, 1, 0], [36, 12, 3, 32, 7], [999, 999, 999, 999, 999], [0] * 5):
-        monkeypatch.setattr(lib, "_counts", lambda c=counts: list(c))
+        monkeypatch.setattr(lib, "_counts", lambda visible=False, c=counts: list(c))
         lib._update_summary()
         shapes.append(_shape(app, lib))
         if counts[3] == 999:

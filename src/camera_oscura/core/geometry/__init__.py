@@ -9,10 +9,12 @@ Uso tipico, sul negativo lineare (prima della divisione per la base):
 - transform.py: ritaglio, prospettiva, curvatura, raddrizzamento, rotazione a 90°
   e Rifletti, ognuno con la sua spunta o regolazione in GeometrySettings; per il DNG
   anche prospettiva e curvatura sull'intera scansione (plan_canvas);
+- manual_crop.py: il ritaglio scelto dall'utente;
 - framing.py: ritaglio, raddrizzamento, rotazione e Rifletti come metadati del DNG.
 """
 
 from camera_oscura.core.geometry.detection import (
+    CROP_WARNINGS,
     SIDES,
     WARN_CUT,
     WARN_EDGE_UNCERTAIN,
@@ -21,12 +23,14 @@ from camera_oscura.core.geometry.detection import (
     FrameDetection,
     detect_frame,
 )
+from camera_oscura.core.geometry.manual_crop import ManualCrop
 from camera_oscura.core.geometry.transform import (
     CanvasPlan,
     GeometryPlan,
     GeometrySettings,
     apply_canvas,
     apply_geometry,
+    automatic_crop,
     plan_canvas,
     plan_geometry,
     transform,
@@ -35,6 +39,7 @@ from camera_oscura.core.geometry.transform import (
 from camera_oscura.core.geometry.framing import Framing, framing_from_plan, orientation_code
 
 __all__ = [
+    "CROP_WARNINGS",
     "SIDES",
     "WARN_CUT",
     "WARN_EDGE_UNCERTAIN",
@@ -45,8 +50,10 @@ __all__ = [
     "Framing",
     "GeometryPlan",
     "GeometrySettings",
+    "ManualCrop",
     "apply_canvas",
     "apply_geometry",
+    "automatic_crop",
     "detect_frame",
     "framing_from_plan",
     "orientation_code",

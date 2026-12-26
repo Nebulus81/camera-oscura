@@ -41,7 +41,7 @@ def test_round_trip_through_json():
 
 def test_written_format():
     data = sio.settings_to_dict(_settings())
-    assert data["schema_version"] == sio.SCHEMA_VERSION == 1
+    assert data["schema_version"] == 1  # senza ritaglio manuale resta la versione 1
     assert set(data) == {"schema_version", "film_profile", "rendering_profile", "adjustments",
                          "geometry", "use_flat_field", "use_roll_levels", "frame_only"}
     assert data["geometry"]["rotation"] == 3
@@ -66,7 +66,7 @@ def test_schema_version_is_required():
     assert _error({"film_profile": "generic-c41"}) == sio.ERR_MISSING_FIELD
 
 
-@pytest.mark.parametrize("version", [2, 99])
+@pytest.mark.parametrize("version", [3, 99])
 def test_newer_version_rejected(version):
     assert _error({"schema_version": version, "film_profile": "generic-c41"}) == sio.ERR_UNSUPPORTED_VERSION
 

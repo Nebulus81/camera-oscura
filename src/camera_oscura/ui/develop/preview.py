@@ -485,7 +485,7 @@ class PreviewView(QWidget):
         self._label(p, QPointF(target.right() - 10, target.bottom() - 10),
                     self.tr("POSITIVE") if negative else self.tr("AFTER"), right=True)
 
-    def _band_box(self, p: QPainter, text: str, right: int) -> int:
+    def band_box(self, p: QPainter, text: str, right: int) -> int:
         """Un riquadro scuro con il testo nella fascia alta, appoggiato a `right`; restituisce
         il suo bordo sinistro."""
         p.save()
@@ -511,12 +511,12 @@ class PreviewView(QWidget):
 
     def _counter(self, p: QPainter) -> int:
         """Contafotogrammi "13A / 36" nella fascia alta (sempre fuori dalla foto)."""
-        return self._band_box(p, self.counter, self.width() - 12)
+        return self.band_box(p, self.counter, self.width() - 12)
 
     def _before_tag(self, p: QPainter, right: int) -> None:
         """Cartellino "Before" a sinistra del contafotogrammi, in un riquadro suo:
         mai sopra la foto; sul "dopo" non c'è nulla."""
-        self._band_box(p, self.tr("Before"), right - 8)
+        self.band_box(p, self.tr("Before"), right - 8)
 
     def _label(self, p: QPainter, at: QPointF, text: str, right: bool = False, centered: bool = False) -> None:
         p.save()  # pennello e penna di questa etichetta non restano al disegno dopo

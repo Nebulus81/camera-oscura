@@ -17,10 +17,14 @@ import json
 import shutil
 import time
 from collections.abc import Callable, Mapping
+from contextlib import suppress
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
+from PIL import Image
+
 from camera_oscura.core.export.files import SPACE_SRGB, write_jpeg
+from camera_oscura.core.geometry import CROP_WARNINGS, ManualCrop
 from camera_oscura.core.render import DEST_PREVIEW, HighlightStats, Settings, convert, develop
 from camera_oscura.core.roll_batch import FrameSpec, MeasuredRoll, ReadAhead, RollSpec, measure_roll, measures_to_dict
 
@@ -30,6 +34,9 @@ THUMB_LONG_SIDE = 1280
 THUMB_QUALITY = 85
 ROLL_INFO = "roll.json"
 MEASURES = "measures.json"  # misure per lo Sviluppo, con la loro versione
+# Ritaglio manuale cambiato su un fotogramma senza quello automatico: i colori lo seguono solo
+# dopo "Rimisura il rullino"
+WARN_CROP_NEEDS_REMEASURE = "crop_needs_remeasure"
 STALE = "stale.json"  # miniature da rifare (impostazioni cambiate), sopravvive al riavvio
 WRITE_ATTEMPTS = 3
 WRITE_RETRY_SECONDS = 0.2
@@ -47,6 +54,17 @@ class FrameInfo:
     recoverable_percent: float | None = None  # luci sopra il bianco, recuperabili in Lightroom
     lost_percent: float | None = None  # luci perse nel file
     error: str = ""  # la miniatura non si è potuta fare (codice o messaggio)
+    measured_crop: dict | None = None  # ritaglio manuale usato dalla misura (MeasuredFrame.manual_crop)
+
+
+def frame_warnings(info: FrameInfo, crop: ManualCrop | None) -> tuple[str, ...]:
+    """Gli avvisi da mostrare con il ritaglio manuale attuale (None = automatico). In `info`
+    restano tutti: tornando all'automatico riappaiono."""
+    warnings = info.warnings if crop is None else tuple(w for w in info.warnings if w not in CROP_WARNINGS)
+    # Fotogramma trovato: i colori non seguono mai il ritaglio manuale, niente da rimisurare
+    if not info.found and not info.error and info.measured_crop != (crop and crop.to_dict()):
+        warnings += (WARN_CROP_NEEDS_REMEASURE,)
+    return warnings
 
 
 @dataclass(frozen=True)
@@ -89,6 +107,19 @@ class ThumbnailStore:
     def image_path(self, roll_id: int, name: str) -> Path:
         return self._roll(roll_id) / f"{name}.jpg"
 
+    def turn_image(self, roll_id: int, name: str, quarter_turns: int, flip: bool) -> None:
+        """Gira (positivo = a destra) o specchia subito la miniatura salvata, in attesa di
+        quella rifatta dalla scansione. Miniatura che manca o rovinata: resta com'è."""
+        path = self.image_path(roll_id, name)
+        temporary = path.with_suffix(".turn")  # non quello di `_write_image`, che lavora in un altro thread
+        with suppress(OSError):
+            with Image.open(path) as image:
+                turned = image.rotate(-90 * quarter_turns, expand=True)
+                if flip:
+                    turned = turned.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+                turned.save(temporary, "JPEG", quality=THUMB_QUALITY, icc_profile=image.info.get("icc_profile"))
+            _replace_retrying(temporary, path)
+
     def frame_info(self, roll_id: int, name: str) -> FrameInfo | None:
         data = _read_json(self._roll(roll_id) / f"{name}.json")
         if data is None:
@@ -121,6 +152,33 @@ class ThumbnailStore:
         stale = self.stale(roll_id)
         if stale & names:
             self.set_stale(roll_id, stale - names)
+
+    def split_roll(self, roll_id: int, new_id: int, names) -> None:
+        """Fotogrammi passati a un rullino nuovo: miniature e informazioni si spostano, le
+        misure valgono per tutti e due finché non si rimisura (`needs_remeasure`). Il catalogo è già
+        cambiato: un file bloccato non ferma nulla, ciò che manca si rifà con la rimisura."""
+        names = set(names)
+        self.clear(new_id)
+        old, new = self._roll(roll_id), self._roll(new_id)
+        stale, measures = self.stale(roll_id), self.measures(roll_id)
+        with suppress(OSError):
+            new.mkdir(parents=True)
+            if measures is not None:
+                self.write_measures(new_id, measures)
+            self.set_stale(new_id, stale & names)
+        for name in names:
+            for suffix in (".jpg", ".json"):
+                with suppress(OSError):
+                    _replace_retrying(old / f"{name}{suffix}", new / f"{name}{suffix}")
+        with suppress(OSError):
+            self.set_stale(roll_id, stale - names)
+        with suppress(OSError):
+            (old / ROLL_INFO).unlink(missing_ok=True)
+
+    def needs_remeasure(self, roll_id: int) -> bool:
+        """Rullino appena diviso: ha le misure di quando era intero e nessun `roll.json`. Un import
+        interrotto non è mai così: `roll.json` si scrive prima delle misure."""
+        return self.roll_info(roll_id) is None and self.measures(roll_id) is not None
 
     def _write_json(self, path: Path, data: dict) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -188,12 +246,20 @@ def build_thumbnails(spec: RollSpec, settings: Mapping[str, Settings], store: Th
     `cancelled()` si controlla dopo ogni passo: se è vero, ImportCancelled.
     Un fotogramma che non si converte non ferma il rullino: l'errore va nella sua FrameInfo.
     `staging` (rimisura): tutto in una cartella a parte che sostituisce quella del rullino solo
-    alla fine; se si annulla o fallisce, le miniature e le misure di prima restano."""
+    alla fine; se si annulla o fallisce, le miniature e le misure di prima restano.
+    Dove la miniatura non si può rifare (scansione spostata, illeggibile) resta quella di prima."""
     if not staging:
-        return _build(spec, settings, store, roll_id, progress, cancelled)
+        # qui la cartella del rullino si svuota: le miniature delle scansioni mancanti si tengono da parte
+        kept = {}
+        for frame in spec.frames:
+            if not frame.path.is_file():
+                with suppress(OSError):
+                    kept[frame.name] = store.image_path(roll_id, frame.name).read_bytes()
+        return _build(spec, settings, store, roll_id, progress, cancelled, kept.get)
     target = store.staging_id(roll_id)
     try:
-        info = _build(spec, settings, store, target, progress, cancelled)
+        info = _build(spec, settings, store, target, progress, cancelled,
+                      lambda name: store.image_path(roll_id, name).read_bytes())
     except BaseException:
         store.clear(target)
         raise
@@ -202,8 +268,9 @@ def build_thumbnails(spec: RollSpec, settings: Mapping[str, Settings], store: Th
 
 
 def _build(spec: RollSpec, settings: Mapping[str, Settings], store: ThumbnailStore,
-           target: int | str, progress, cancelled) -> RollInfo:
-    """La passata vera; tutto va nella cartella `target` (il rullino o la sua rimisura)."""
+           target: int | str, progress, cancelled, old_image: Callable[[str], bytes | None]) -> RollInfo:
+    """La passata vera; tutto va nella cartella `target` (il rullino o la sua rimisura).
+    `old_image`: la miniatura che c'era prima."""
     total = 2 * len(spec.frames)
     done = 0
 
@@ -216,7 +283,8 @@ def _build(spec: RollSpec, settings: Mapping[str, Settings], store: ThumbnailSto
             raise ImportCancelled
 
     store.clear(target)
-    measured = measure_roll(spec, progress=lambda text: step(text.split(":")[0]))
+    crops = {name: s.geometry.manual_crop for name, s in settings.items() if s.geometry.manual_crop is not None}
+    measured = measure_roll(spec, progress=lambda text: step(text.split(":")[0]), manual_crops=crops)
     roll = measured.roll
     session_warnings = [w for warnings in (*measured.base_warnings.values(), *measured.flat_warnings.values())
                         for w in warnings]
@@ -231,7 +299,11 @@ def _build(spec: RollSpec, settings: Mapping[str, Settings], store: ThumbnailSto
         for frame in spec.frames:
             k = order.get(frame.name)
             read = None if k is None else (lambda k=k: scans.result(k))
-            make_thumbnail(measured, frame, settings[frame.name], store, target, read=read)
+            if make_thumbnail(measured, frame, settings[frame.name], store, target, read=read).error:
+                with suppress(OSError):
+                    image = old_image(frame.name)
+                    if image is not None:
+                        store.image_path(target, frame.name).write_bytes(image)
             step(frame.name)
     return info
 
@@ -247,7 +319,8 @@ def make_thumbnail(measured: MeasuredRoll, frame: FrameSpec, settings: Settings,
     if frame.name in roll.excluded:
         warnings.append(f"roll_excluded:{roll.excluded[frame.name]}")
     found = m.detection is not None and m.detection.found
-    common = dict(found=found, in_analysis=frame.name in roll.used, warnings=tuple(warnings))
+    common = dict(found=found, in_analysis=frame.name in roll.used, warnings=tuple(warnings),
+                  measured_crop=m.manual_crop and m.manual_crop.to_dict())
     if m.error:  # scansione mancante o illeggibile: nessuna miniatura, il rullino va avanti
         frame_info = FrameInfo(**common, error=m.error)
     else:

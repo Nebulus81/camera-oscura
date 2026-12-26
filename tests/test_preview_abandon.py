@@ -82,7 +82,7 @@ def test_abandoned_job_delivers_nothing(tmp_path, monkeypatch):
     delivered = []
     worker.ready.connect(lambda w, result: delivered.append(result))
     worker.run()  # nel thread chiamante: stesso codice di start()
-    assert delivered == [None] and worker.result is None and worker.thumbnails_done == ()
+    assert delivered == [None] and worker.result is None and worker.thumbnails_done == {}
 
 
 def test_draft_is_never_abandoned(tmp_path, monkeypatch):

@@ -66,10 +66,9 @@ FLIP = Toggle("flip", "Flip",
               "Mirrors the image left to right, for scans taken from the emulsion side.")
 
 GEOMETRY_SLIDERS = (
-    Slider(Parameter(id="angle", label="Manual angle", minimum=-MAX_ANGLE, maximum=MAX_ANGLE,
+    Slider(Parameter(id="angle", label="Angle", minimum=-MAX_ANGLE, maximum=MAX_ANGLE,
                      step=0.1, unit="°",
-                     help="Straightens by hand, in degrees, on top of the automatic "
-                          "straightening. Positive turns clockwise.")),
+                     help="Straightens the photo by hand, in degrees. Positive turns clockwise.")),
     Slider(Parameter(id="inset", label="Inset", minimum=0.0, maximum=100 * MAX_INSET,
                      default=100 * DEFAULT_INSET, step=0.1, unit="%",
                      help="How much is trimmed inside the frame edge on each side, to hide "

@@ -90,6 +90,7 @@ class PreviewRequest:
     # "Optimized preview" (Impostazioni › Develop e pannellino): spenta = la scansione
     # intera a piena risoluzione (circa 3 s in più e 1,2 GB al picco)
     optimized: bool = True
+    whole: bool = False  # la scansione intera, per ritagliare a mano (non è l'anteprima della foto)
 
 
 @dataclass(frozen=True)
@@ -108,6 +109,7 @@ class PreviewResult:
     highlights: HighlightStats | None = None  # luci del solo fotogramma (Converted.highlights)
     compare: str = COMPARE_NONE
     draft: bool = False
+    whole: bool = False
 
     @property
     def left(self) -> np.ndarray | None:
@@ -127,7 +129,7 @@ class _Worker(QThread):
         self.request, self.cache, self.measured, self.conversions = request, cache, measured, conversions
         self.scans = scans  # percorso -> Scan a metà risoluzione (l'ultima letta)
         self.result: PreviewResult | None = None
-        self.thumbnails_done: tuple[str, ...] = ()
+        self.thumbnails_done: dict[str, Settings] = {}  # nome -> impostazioni con cui è stata fatta
         self.interrupted = False  # arrivata una richiesta dell'utente: basta miniature
         self._for_thumbnail = None  # (positivo sviluppato, luci) per la miniatura di questo fotogramma
 
@@ -155,7 +157,7 @@ class _Worker(QThread):
             self.result = PreviewResult(r.number, r.frame.name, None, None, code, str(error),
                                         key=r.key, prefetch=r.prefetch, compare=r.compare)
         self.ready.emit(self, self.result)  # prima l'anteprima a schermo, poi le miniature
-        done = []
+        done = {}
         if self._for_thumbnail is not None and not self.interrupted:  # dall'anteprima appena sviluppata
             # (con una richiesta dell'utente già in attesa no: riduzione e JPEG non si possono
             # interrompere e fermerebbero le bozze; la fa poco dopo il timer delle miniature)
@@ -163,10 +165,10 @@ class _Worker(QThread):
             self._for_thumbnail = None
             try:
                 thumbnail_from_rendered(pixels, highlights, r.store, r.roll_id, r.frame.name)
-                done.append(r.frame.name)
+                done[r.frame.name] = r.settings
             except OSError:
                 pass  # resta da rifare: ci pensa il timer delle miniature
-        self.thumbnails_done = tuple(done)
+        self.thumbnails_done = done
         if measured is None or not r.thumbnails:
             return
         frames = {f.name: f for f in r.spec.frames}
@@ -188,8 +190,7 @@ class _Worker(QThread):
                 break  # arrivata una richiesta dell'utente: le rimaste dopo
             except OSError:
                 continue  # resta da rifare: si riprova alla prossima richiesta
-            done.append(name)
-        self.thumbnails_done = tuple(done)
+            done[name] = settings
 
     def _develop_pixels(self, pixels: np.ndarray, settings: Settings, baseline: float, stoppable: bool) -> np.ndarray:
         """`render.develop` verso l'anteprima. `stoppable` (anteprima intera, "prima"): a strisce
@@ -244,7 +245,10 @@ class _Worker(QThread):
             entry = {"preview": small, "negative": None, "before": None, "draft": small.pixels,
                      "long_side": DRAFT_SCAN_LONG_SIDE}
         elif entry is None:
-            if r.optimized:
+            if r.whole:  # per ritagliare: solo in memoria, su disco resta l'anteprima della foto
+                preview = make_preview(read_scan(), base)
+                long_side, keep = PREVIEW_SCAN_LONG_SIDE, MEMORY_CONVERSIONS
+            elif r.optimized:
                 preview = self.cache.preview(r.frame.path, base, lambda: make_preview(read_scan(), base),
                                              inputs={"measures": r.measures_key, "half_size": True})
                 long_side, keep = PREVIEW_SCAN_LONG_SIDE, MEMORY_CONVERSIONS
@@ -292,7 +296,7 @@ class _Worker(QThread):
             before = entry["before"]
         return PreviewResult(r.number, r.frame.name, positive, negative, key=r.key, prefetch=r.prefetch,
                              before=before, histogram=histogram, highlights=preview.highlights,
-                             compare=r.compare, draft=r.draft)
+                             compare=r.compare, draft=r.draft, whole=r.whole)
 
 
 class PreviewJob(QObject):
@@ -302,7 +306,7 @@ class PreviewJob(QObject):
 
     finished = Signal(object)  # PreviewResult dell'ultima richiesta
     prefetched = Signal(object)  # PreviewResult di un fotogramma preparato in anticipo
-    thumbnailsMade = Signal(int, object)  # rullino, nomi delle miniature rifatte (anche da richieste superate)
+    thumbnailsMade = Signal(int, object)  # rullino, {miniatura rifatta: impostazioni usate} (anche da richieste superate)
     busy = Signal(bool)
 
     def __init__(self, cache: PreviewCache, parent=None) -> None:

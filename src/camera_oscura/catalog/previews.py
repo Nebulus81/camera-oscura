@@ -25,7 +25,7 @@ import hashlib
 import json
 import zipfile
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from importlib.metadata import version
 from pathlib import Path
 
@@ -61,8 +61,7 @@ def make_preview(scan: Scan, settings: Settings, long_side: int | None = PREVIEW
 
 
 def _reduced(scan: Scan, long_side: int | None) -> Scan:
-    return Scan(resize_long_side(scan.pixels, long_side), scan.xyz_to_camera, scan.detection,
-                scan.base, flat=scan.flat, roll=scan.roll)
+    return replace(scan, pixels=resize_long_side(scan.pixels, long_side))
 
 
 def make_negative(scan: Scan, settings: Settings, long_side: int | None = PREVIEW_SCAN_LONG_SIDE

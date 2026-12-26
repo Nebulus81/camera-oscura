@@ -55,6 +55,13 @@ Per questo la conversione dipende dalla destinazione: convert(scan, settings, DE
 Livelli del fotogramma ed esposizione di base si misurano sempre sul solo fotogramma
 (i bordi e il supporto falserebbero le misure).
 
+Ritaglio manuale
+--------------------------
+Prende il posto del ritaglio automatico nei pixel e nei metadati, e le luci si misurano lì
+dentro. NON cambia i colori: livelli ed esposizione di base si misurano come se non ci fosse.
+Fa eccezione il fotogramma che il rilevamento non trova o scarta, ma con il ritaglio che c'era
+all'ultima misura del rullino (Scan.measured_crop): i colori cambiano solo rimisurando.
+
 Luci oltre il bianco
 -------------------------------
 Il positivo non ha tagli: le luci possono superare il bianco (1), ma i 16 bit del DNG
@@ -76,7 +83,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -91,6 +98,7 @@ from camera_oscura.core.geometry import (
     Framing,
     GeometryPlan,
     GeometrySettings,
+    ManualCrop,
     apply_canvas,
     apply_geometry,
     framing_from_plan,
@@ -168,6 +176,8 @@ class Scan:
       automatica o da file.
     - flat: la forma della luce della sessione (campo piatto), se c'è.
     - roll: l'analisi del rullino, se c'è.
+    - measured_crop: il ritaglio manuale usato dalla misura del rullino al posto del
+      fotogramma non trovato; mai quello che l'utente sta cambiando.
     """
 
     pixels: np.ndarray
@@ -176,6 +186,7 @@ class Scan:
     base: FilmBase
     flat: FlatField | None = None
     roll: RollAnalysis | None = None
+    measured_crop: ManualCrop | None = None
 
 
 @dataclass(frozen=True)
@@ -241,9 +252,12 @@ def convert(scan: Scan, settings: Settings, destination: str = DEST_PREVIEW) -> 
     framing_in_pixels = ROUTES[destination][STAGE_DEVELOPMENT] == PIXELS
     framing = None
     is_frame = framing_in_pixels and settings.frame_only  # l'uscita è il solo fotogramma
+    measure_geometry = _measure_geometry(scan, settings)
+    frame = None  # il fotogramma su cui si misurano livelli e mediana, se servono
     if is_frame:
         divided = divide_by_base(apply_geometry(pixels, plan), scan.base)  # come prima
-        frame = divided
+        if measure_geometry == settings.geometry:
+            frame = divided
     else:
         whole = _whole_scan(pixels, scan, settings)
         if framing_in_pixels:
@@ -252,10 +266,9 @@ def convert(scan: Scan, settings: Settings, destination: str = DEST_PREVIEW) -> 
             framing = framing_from_plan(plan, width, height, settings.frame_only)
         divided = divide_by_base(whole, scan.base)
         del whole
-        # Livelli e mediana del solo fotogramma, se servono (senza i livelli del rullino)
-        frame = None
-        if _measures_the_frame(scan, settings):
-            frame = divide_by_base(apply_geometry(pixels, plan), scan.base)
+    if frame is None and _measures_the_frame(scan, settings):  # senza i livelli del rullino
+        measure_plan = plan_geometry(scan.detection, measure_geometry, width, height)
+        frame = divide_by_base(apply_geometry(pixels, measure_plan), scan.base)
     del pixels
     levels = choose_levels(frame, scan.roll, use_roll_levels=settings.use_roll_levels)
     profile = settings.profile
@@ -339,6 +352,13 @@ def _frame_top(image: np.ndarray, plan: GeometryPlan, turned: bool) -> np.ndarra
     v = -np.sin(angle) * dx + np.cos(angle) * dy
     inside = (np.abs(u) < plan.sample_size[0] / 2) & (np.abs(v) < plan.sample_size[1] / 2)
     return channel_max(image[::step, ::step])[inside]
+
+
+def _measure_geometry(scan: Scan, settings: Settings) -> GeometrySettings:
+    """La geometria del fotogramma su cui si misurano i livelli: senza il ritaglio manuale
+    dell'utente, così ritagliare non cambia i colori."""
+    found = scan.detection is not None and scan.detection.found
+    return replace(settings.geometry, manual_crop=None if found else scan.measured_crop)
 
 
 def _measures_the_frame(scan: Scan, settings: Settings) -> bool:

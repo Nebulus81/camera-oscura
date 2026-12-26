@@ -167,6 +167,23 @@ def test_cut_warning_only_when_anomalous():
     assert unknown.warnings() == [WARN_CUT]  # proporzioni non controllate: prudenza
 
 
+@pytest.mark.parametrize("ends, warned", [(("right",), True), (("right", "bottom"), True),
+                                          (("right", "bottom", "left"), False), (SIDES, False)])
+def test_film_held_by_its_edges_is_not_a_cut_frame(ends, warned):
+    """La pellicola finisce su 3 o 4 lati: tenuta per i bordi. Su 1 o 2: tagliata, avviso."""
+    frame = ((0.1, 0.1), (0.9, 0.1), (0.9, 0.9), (0.1, 0.9))
+    detection = FrameDetection(corners=frame, cut_sides=SIDES, film_end_sides=ends, aspect_error=0.076)
+    assert (WARN_CUT in detection.warnings()) is warned
+
+
+@pytest.mark.parametrize("cut_right, warned", [(1040, False), (1020, True)])
+def test_square_frame_is_not_compared_with_3_2(cut_right, warned):
+    """Un 6x6 appena coperto a destra (1,02:1) è normale; se perde il 5% l'avviso resta."""
+    detection = detect_frame(_scan(_rotated_rect(750, 450, 600, 600, 0.0), cut_right=cut_right), XT5_MATRIX)
+    assert detection.cut_sides == ("right",)
+    assert (WARN_CUT in detection.warnings()) is warned
+
+
 def test_nothing_to_find():
     black = np.full((HEIGHT, WIDTH, 3), HOLDER, dtype=np.float32)
     assert detect_frame(black, XT5_MATRIX).warnings() == [WARN_NOT_FOUND]

@@ -51,7 +51,7 @@ Due parti:
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
@@ -67,7 +67,7 @@ from camera_oscura.core.film_base_auto import find_base_auto, find_base_in_file
 from camera_oscura.core.film_profiles import builtin_profiles
 from camera_oscura.core.flat_field import WARN_NOT_BLANK as WARN_FLAT_NOT_BLANK
 from camera_oscura.core.flat_field import FlatField, apply_flat_field, load_flat_field
-from camera_oscura.core.geometry import FrameDetection, GeometrySettings, detect_frame, transform
+from camera_oscura.core.geometry import FrameDetection, GeometrySettings, ManualCrop, detect_frame, transform
 from camera_oscura.core.raw_io import LinearImage, load_linear
 from camera_oscura.core.render import Scan
 from camera_oscura.core.roll_analysis import FrameStats, RollAnalysis, analyze_roll, measure_frame, session_base
@@ -326,6 +326,8 @@ class MeasuredFrame:
     stats: FrameStats | None  # misure per l'analisi (None = fotogramma non trovato)
     warnings: tuple[str, ...]  # avvisi del fotogramma e della base
     error: str = ""  # ERR_SCAN_MISSING / ERR_SCAN_UNREADABLE: il fotogramma non si è potuto misurare
+    # Fotogramma non trovato o scartato: il ritaglio manuale che c'era alla misura
+    manual_crop: ManualCrop | None = None
 
 
 @dataclass
@@ -351,7 +353,7 @@ class MeasuredRoll:
         image = read() if read is not None else load_linear(frame.path, half_size=half_size)
         return Scan(image.pixels, image.info.xyz_to_camera, measured.detection,
                     self.session_bases[frame.session], flat=self.flats.get(frame.session),
-                    roll=self.roll)
+                    roll=self.roll, measured_crop=measured.manual_crop)
 
 
 class ReadAhead:
@@ -385,8 +387,10 @@ class ReadAhead:
         return self._futures.pop(index).result()
 
 
-def measure_roll(spec: RollSpec, progress: Callable[[str], None] | None = print) -> MeasuredRoll:
-    """Misura tutto il rullino (vedi la spiegazione in cima al file)."""
+def measure_roll(spec: RollSpec, progress: Callable[[str], None] | None = print,
+                 manual_crops: Mapping[str, ManualCrop] | None = None) -> MeasuredRoll:
+    """Misura tutto il rullino (vedi la spiegazione in cima al file). `manual_crops`: i ritagli
+    manuali (nome del fotogramma -> ritaglio), usati solo dove il fotogramma non si trova."""
     say = progress or (lambda _text: None)
     loaded = {name: load_flat_field(s.flat) for name, s in spec.sessions.items() if s.flat is not None}
     flat_warnings = {name: flat.warnings() for name, flat in loaded.items()}
@@ -396,7 +400,7 @@ def measure_roll(spec: RollSpec, progress: Callable[[str], None] | None = print)
     crops: dict[str, np.ndarray] = {}
     with ReadAhead([frame.path for frame in spec.frames], half_size=True) as scans:
         for index, frame in enumerate(spec.frames):
-            _measure_frame(frame, scans, index, flats, frames, crops, say)
+            _measure_frame(frame, scans, index, flats, frames, crops, say, (manual_crops or {}).get(frame.name))
 
     bases: dict[str, FilmBase] = {}
     base_warnings: dict[str, list[str]] = {}
@@ -427,7 +431,8 @@ def measure_roll(spec: RollSpec, progress: Callable[[str], None] | None = print)
 
 
 def _measure_frame(frame: FrameSpec, scans: ReadAhead, index: int, flats: dict[str, FlatField],
-                   frames: dict[str, MeasuredFrame], crops: dict[str, np.ndarray], say) -> None:
+                   frames: dict[str, MeasuredFrame], crops: dict[str, np.ndarray], say,
+                   manual_crop: ManualCrop | None = None) -> None:
     """Fotogramma trovato, base e ritaglio per l'analisi di un fotogramma (dentro `measure_roll`)."""
     # Una scansione che manca o non si legge non ferma il rullino: resta senza misure
     try:
@@ -442,12 +447,14 @@ def _measure_frame(frame: FrameSpec, scans: ReadAhead, index: int, flats: dict[s
     corrected = apply_flat_field(scan, flat) if flat is not None else scan
     auto = find_base_auto(corrected, m, uniform_light=flat is not None)
     detection = detect_frame(scan, m, find_base_auto(scan, m, wide=True).base)
-    if detection.found and auto.base is not None:
-        cropped = transform(corrected, detection, GeometrySettings())
+    if detection.found:
+        manual_crop = None
+    if (detection.found or manual_crop is not None) and auto.base is not None:
+        cropped = transform(corrected, detection, GeometrySettings(manual_crop=manual_crop))
         step = max(1, max(cropped.shape[:2]) // ANALYSIS_SIDE)
         crops[frame.name] = np.ascontiguousarray(cropped[::step, ::step])
     warnings = tuple(detection.warnings() + auto.warnings())
-    frames[frame.name] = MeasuredFrame(frame, detection, auto.base, None, warnings)
+    frames[frame.name] = MeasuredFrame(frame, detection, auto.base, None, warnings, manual_crop=manual_crop)
     say(f"{frame.name}: {', '.join(warnings) or 'nessun avviso'}")
 
 
@@ -470,7 +477,11 @@ def measures_to_dict(measured: MeasuredRoll) -> dict:
     return {
         "measures_version": MEASURES_VERSION,
         "frames": {name: {"detection": None if m.detection is None else m.detection.to_dict(),
-                          "warnings": list(m.warnings), "error": m.error}
+                          "warnings": list(m.warnings), "error": m.error,
+                          # Facoltativa: serve solo a riconoscere due pellicole nel rullino
+                          **({} if m.base is None else {"base": [float(v) for v in m.base.rgb]}),
+                          # solo se c'è: le misure senza ritagli manuali restano come prima
+                          **({} if m.manual_crop is None else {"manual_crop": m.manual_crop.to_dict()})}
                    for name, m in measured.frames.items()},
         "session_bases": {name: asdict(base) for name, base in measured.session_bases.items()},
         "base_warnings": measured.base_warnings,
@@ -478,6 +489,15 @@ def measures_to_dict(measured: MeasuredRoll) -> dict:
         "flats_used": sorted(measured.flats),
         "roll": measured.roll.to_dict(),
     }
+
+
+def saved_bases(data) -> dict[str, list | None]:
+    """La base (RGB) di ogni fotogramma dalle misure salvate; None dove manca. Le misure
+    di prima della 0.2.0-beta.3 non le hanno: l'avviso sui rullini misti compare solo dopo "Rimisura il rullino"."""
+    frames = data.get("frames") if isinstance(data, dict) else None
+    if not isinstance(frames, dict):
+        return {}
+    return {name: item.get("base") if isinstance(item, dict) else None for name, item in frames.items()}
 
 
 def measured_from_dict(spec: RollSpec, data: dict | None) -> MeasuredRoll:
@@ -496,7 +516,9 @@ def measured_from_dict(spec: RollSpec, data: dict | None) -> MeasuredRoll:
         for frame in spec.frames:
             item = data["frames"][frame.name]
             detection = None if item["detection"] is None else FrameDetection.from_dict(item["detection"])
-            frames[frame.name] = MeasuredFrame(frame, detection, None, None, tuple(item["warnings"]), item["error"])
+            crop = item.get("manual_crop")
+            frames[frame.name] = MeasuredFrame(frame, detection, None, None, tuple(item["warnings"]), item["error"],
+                                               None if crop is None else ManualCrop.from_dict(crop))
         bases = {name: FilmBase(tuple(b["rgb"]), b["variation"], b["clipped_fraction"], b["pixel_count"])
                  for name, b in data["session_bases"].items()}
         roll = RollAnalysis.from_dict(data["roll"])

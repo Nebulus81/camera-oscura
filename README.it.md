@@ -58,7 +58,8 @@ L'interfaccia è in italiano e in inglese, con un tema scuro e uno chiaro.
 Ogni rullino si vede a strisce da sei fotogrammi, come un provino a contatto. Segna i
 fotogrammi da tenere (P) o da scartare (X), filtrali e vedi subito quali hanno un avviso (per
 esempio un fotogramma non trovato nella scansione). Puoi togliere i fotogrammi importati per
-sbaglio e rimisurare il rullino quando vuoi.
+sbaglio e rimisurare il rullino quando vuoi. Se in un rullino sembrano esserci due pellicole
+diverse, l'app te lo dice e ti propone di dividerlo in due rullini.
 
 ### Dal negativo al positivo
 
@@ -101,6 +102,10 @@ nel DNG, e quanta è **persa**.
 Camera Oscura trova il fotogramma nella scansione e propone ritaglio, raddrizzamento,
 prospettiva e curvatura; ogni correzione automatica ha la sua spunta per spegnerla. Puoi
 anche ruotare, riflettere, impostare un angolo a mano e il margine dal bordo del fotogramma.
+
+Oppure **ritagli a mano** (R): sposti, ridimensioni e giri il riquadro sulla scansione intera,
+con proporzioni fisse, linee per comporre la foto e un righello per raddrizzarla. Il ritaglio
+si può copiare su altri fotogrammi.
 
 Nel DNG ritaglio, raddrizzamento, rotazione e riflessione sono **impostazioni, non pixel**:
 nel file c'è tutta la scansione, bordi della pellicola compresi, e il ritaglio si cambia in
@@ -182,8 +187,8 @@ vuoti non si scrivono.
 
 Requisiti: un PC a 64 bit con **Windows 10 o 11**. Non serve Python né altri programmi.
 
-Con i due pannelli laterali della Libreria aperti la finestra chiede almeno circa 1320 px di
-larghezza in italiano (1246 in inglese). Sugli schermi più stretti la Libreria tiene aperto un
+Con i due pannelli laterali della Libreria aperti la finestra chiede almeno circa 1364 px di
+larghezza in italiano (1290 in inglese). Sugli schermi più stretti la Libreria tiene aperto un
 pannello laterale alla volta (aprendone uno si chiude l'altro), mentre lo Sviluppo li tiene
 tutti e due; funziona fino a 1366 × 768 al 125%, e le finestre Importa, Esporta e Impostazioni
 scorrono.
@@ -228,7 +233,7 @@ Ogni versione ha un file `SHA256SUMS.txt` e una firma (`.minisig`) per ogni file
 Get-FileHash .\CameraOscura-<versione>-Setup.exe -Algorithm SHA256
 ```
 
-Al posto di `<versione>` scrivi la versione che hai scaricato, per esempio `0.2.0-beta.2`, qui
+Al posto di `<versione>` scrivi la versione che hai scaricato, per esempio `0.2.0-beta.3`, qui
 e nei comandi qui sotto.
 
 Il valore deve essere uguale a quello scritto per quel file in `SHA256SUMS.txt`.

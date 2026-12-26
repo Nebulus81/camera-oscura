@@ -23,7 +23,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import pytest
 from PySide6.QtCore import QByteArray, QEvent, QPoint, QPointF, QSettings, Qt
 from PySide6.QtGui import QColor, QEnterEvent, QFont, QFontMetricsF, QImage
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QWidget
 
 from camera_oscura.ui import motion
 from camera_oscura.ui.app import create_app
@@ -506,3 +506,62 @@ def test_backslash_with_real_frames(app, tmp_path, errors):
         develop.flush_save()
     finally:
         window.close()
+
+
+@pytest.mark.parametrize("hurry", [False, True])
+def test_sections_open_and_close_without_squeezing_their_content(app, settings, animations, errors, hurry):
+    """Mentre una sezione si apre il layout non comprime pulsanti e scritte: il contenuto ha subito le sue misure e
+    si scopre dall'alto, anche con clic ravvicinati a metà animazione."""
+    window = _window(app, settings)
+    window.show_module(DEVELOP)
+    section = window.develop.panel.geometry
+    section.header.setChecked(True)
+    _run(app, 400)
+    body = section.body
+
+    def places():
+        return {w: w.geometry() for w in body.findChildren(QWidget, options=Qt.FindDirectChildrenOnly)
+                if not w.isHidden()}
+    wanted, full = places(), body.height()
+    assert len(wanted) > 10 and full > 300
+    heights, wrong = [], []
+
+    def record():
+        if body.isVisible():
+            heights.append(section.clip.height())
+            wrong.extend(w for w, place in places().items() if place != wanted.get(w))
+    for is_open in (False, True):
+        section.header.setChecked(is_open)
+        if hurry:  # il clic dopo arriva a metà
+            _run(app, 60, record)
+            section.header.setChecked(not is_open)
+            _run(app, 60, record)
+            section.header.setChecked(is_open)
+        _run(app, 400, record)
+        assert body.isVisible() is is_open
+    assert not wrong, {type(w).__name__ for w in wrong}
+    assert any(0 < h < full - 20 for h in heights)  # l'animazione c'è ancora
+    assert body.height() == full and places() == wanted
+    assert section.clip.height() == full and section.clip.maximumHeight() > 10000
+    window.close()
+
+
+def test_open_section_follows_rows_that_appear_or_go(app, settings, animations, errors):
+    """Il riquadro che taglia il contenuto segue le righe nascoste o mostrate, anche mentre scorre."""
+    window = _window(app, settings)
+    section = window.develop.panel.geometry
+    section.header.setChecked(True)
+    _run(app, 400)
+    full, row = section.clip.height(), window.develop.panel.geometry_sliders["angle"]
+    row.hide()
+    _run(app, 100)
+    small = section.clip.height()
+    assert small < full - 20 and section.body.height() == small
+    section.header.setChecked(False)
+    _run(app, 400)
+    section.header.setChecked(True)
+    _run(app, 60)
+    row.show()  # a metà apertura
+    _run(app, 500)
+    assert section.clip.height() == section.body.height() == full
+    window.close()

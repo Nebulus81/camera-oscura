@@ -86,12 +86,13 @@ _SHARED_MEASURES: dict[tuple, dict] = {}
 def shared_measures():
     real = thumbnails.measure_roll
 
-    def measure(spec, progress=print):
+    def measure(spec, progress=print, manual_crops=None):
         key = (tuple((f.name, f.session, f.path.name, f.path.stat().st_size) for f in spec.frames),
                tuple((name, s.flat and s.flat.name, s.base_file and s.base_file.name)
-                     for name, s in sorted(spec.sessions.items())))
+                     for name, s in sorted(spec.sessions.items())),
+               tuple(sorted((manual_crops or {}).items())))
         if key not in _SHARED_MEASURES:
-            measured = real(spec, progress)
+            measured = real(spec, progress, manual_crops)
             _SHARED_MEASURES[key] = measures_to_dict(measured)
             return measured
         for frame in spec.frames:  # stessi passi di avanzamento della misura vera
@@ -195,7 +196,9 @@ def test_develop_without_rolls(window):
     window.actions["pick"].trigger()
     window.actions["next"].trigger()
     window.show_module(LIBRARY)
-    assert not window.actions["rotate_left"].isEnabled()  # rotazione solo nello Sviluppo
+    assert window.actions["rotate_left"].isEnabled()  # anche nella Libreria
+    window.actions["rotate_left"].trigger()  # senza fotogramma: nessun errore
+    assert not window.actions["undo"].isEnabled()  # questi restano dello Sviluppo
 
 
 # --------------------------------------------------------------------------- con scansioni vere
@@ -581,12 +584,13 @@ def test_library_context_menus_and_rename(app, window, tmp_path, monkeypatch, er
     lib.sheet.item(0).setSelected(True)
     lib.sheet.item(1).setSelected(True)
     menu = lib.frame_menu()
-    assert [a.text() for a in menu.actions() if a.text()] == ["Pick", "Reject", "Unflag", "Open in Develop",
-                                                                  "Remove 2 Frames from Catalog…"]
+    assert [a.text() for a in menu.actions() if a.text()] == [
+        "Pick", "Reject", "Unflag", "Rotate Left", "Rotate Right", "Flip Horizontal", "Open in Develop",
+        "Show in Folder", "Remove 2 Frames from Catalog…"]
     menu.actions()[0].trigger()  # Pick su tutta la selezione
     assert [f.pick for f in window.catalog.frames(first)] == [PICK, PICK]
     menu = lib.roll_menu()
-    assert [a.text() for a in menu.actions()] == ["Rename…", "Re-measure the roll", "Remove Roll from Catalog…"]
+    assert [a.text() for a in menu.actions()] == ["Rename…", "Re-measure the roll", "Show in Folder", "Remove Roll from Catalog…"]
 
     files = sorted(p.name for p in (tmp_path / "finte").iterdir())
     assert lib.rename_current_roll("Lecce 2026")

@@ -3,6 +3,56 @@
 All notable changes to Camera Oscura are listed here.
 Versions follow the form `MAJOR.MINOR.PATCH`, with pre-releases shown as `-beta.N` or `-rc.N`.
 
+## 0.2.0-beta.3
+
+### Added
+- Develop: crop by hand (Geometry › Manual, or R). You see the whole scan with a frame you can
+  move, resize and turn with the mouse or the keyboard, with a choice of proportions (Original,
+  3:2, 1:1, 4:5, 16:9, Free) and a swap button. Enter confirms, Esc cancels.
+- Lines to compose the photo while cropping: thirds, grid, diagonals, triangles, golden ratio and
+  golden spiral. Choose them from the menu in the crop bar or press O; Shift+O turns the triangles
+  and the spiral. Settings › Develop chooses which ones are in the menu.
+- Ruler: draw a line along a horizon or a wall and the photo straightens.
+- "Copy crop" and "Paste crop", in the Geometry panel, put the same crop on this frame, on the selected
+  frames or on the whole roll; Ctrl+Shift+C and Ctrl+Shift+V do it without opening the crop. Each
+  photo keeps its own rotation and flip. While cropping, Ctrl+click and Shift+click on the filmstrip
+  choose the frames to paste on without leaving the photo. Scans with other proportions are
+  skipped and listed; one Ctrl+Z, from any of those photos, undoes the whole paste.
+- Library: after a roll is measured, the app compares the colour of the film base of its frames. When
+  two different films seem to be in the same roll, a notice offers "Split the roll…": it shows the two
+  groups, lets you move frames between them, then makes two rolls and measures them again. Edits,
+  picks and crops stay. "Ignore" hides the notice for that roll. Rolls imported before this version are
+  checked the next time you re-measure them. Films with a very similar base may not be recognised.
+- Library: when the scans of a roll have been moved or their folder renamed, a notice above the contact
+  sheet offers "Find the folder…". The app looks for them, flat field and film base file included, in the
+  folder you choose and its subfolders, and links them again; picks and edits stay. For rolls imported from
+  this version on, it also compares the file size, because cameras use the same names again.
+  If the roll was re-measured while the scans were away, it is measured again by itself.
+- Library: rotate and flip all the selected frames, with the buttons under Pick / Reject / Unflag, the
+  right-click menu, or Ctrl+[ and Ctrl+]. The right-click menu of the Develop filmstrip has them too.
+- "Show in Folder", in the right-click menu of a frame or a roll.
+- Library: a button next to the filters hides the rejected frames, with any filter.
+- "Back to automatic", in the Geometry panel, removes your crop. In the DNG the crop is still
+  a setting you can change in Lightroom.
+
+### Changed
+- With both side panels of the Library open, the window needs a little more width: at least about
+  1290 px (1364 in Italian).
+- Cropping by hand does not change the colours. Only when the app did not find the frame, your
+  crop is used for the colours the next time you re-measure the roll; the app tells you when.
+- With your own crop, Auto crop, Straighten and Inset are shown as off, and the warnings about
+  the automatic crop go away.
+- When a frame or a roll has more than one warning, they are shown as a list with bullets.
+- The "remove more than usual" crop warning no longer appears on many crops that are right.
+
+### Fixed
+- Re-measuring a roll with missing scans no longer removes their thumbnails; with no scan left in its
+  place, the roll is not measured and keeps what it has.
+- Rotating a photo back and forth while its thumbnail was being made could leave a wrong thumbnail.
+- On a flipped photo, Rotate Left and Rotate Right turned it the wrong way.
+- Check boxes that are off because they do not apply no longer look the same as active ones.
+- In Develop, buttons and labels no longer overlap while a section of the panel opens or closes.
+
 ## 0.2.0-beta.2
 
 ### Changed

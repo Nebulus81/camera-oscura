@@ -9,6 +9,88 @@
     </message>
 </context>
 <context>
+    <name>CropLines</name>
+    <message>
+        <source>Thirds</source>
+        <translation>Terzi</translation>
+    </message>
+    <message>
+        <source>Grid</source>
+        <translation>Griglia</translation>
+    </message>
+    <message>
+        <source>Diagonals</source>
+        <translation>Diagonali</translation>
+    </message>
+    <message>
+        <source>Triangles</source>
+        <translation>Triangoli</translation>
+    </message>
+    <message>
+        <source>Golden ratio</source>
+        <translation>Sezione aurea</translation>
+    </message>
+    <message>
+        <source>Golden spiral</source>
+        <translation>Spirale aurea</translation>
+    </message>
+</context>
+<context>
+    <name>CropView</name>
+    <message>
+        <source>Crop</source>
+        <translation>Ritaglio</translation>
+    </message>
+    <message>
+        <source>Aspect ratio</source>
+        <translation>Proporzioni</translation>
+    </message>
+    <message>
+        <source>Original</source>
+        <translation>Originale</translation>
+    </message>
+    <message>
+        <source>Free</source>
+        <translation>Libero</translation>
+    </message>
+    <message>
+        <source>Swap horizontal and vertical</source>
+        <translation>Scambia orizzontale e verticale</translation>
+    </message>
+    <message>
+        <source>Composition lines</source>
+        <translation>Linee per comporre</translation>
+    </message>
+    <message>
+        <source>Lines to compose the photo. O: the next ones. Shift+O: turns the triangles or the spiral</source>
+        <translation>Linee per comporre la foto. O: le successive. Maiusc+O: gira i triangoli o la spirale</translation>
+    </message>
+    <message>
+        <source>Cancel (Esc)</source>
+        <translation>Annulla (Esc)</translation>
+    </message>
+    <message>
+        <source>Done (Enter)</source>
+        <translation>Fatto (Invio)</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Annulla</translation>
+    </message>
+    <message>
+        <source>Done</source>
+        <translation>Fatto</translation>
+    </message>
+    <message>
+        <source>Preparing the whole scan…</source>
+        <translation>Preparo la scansione intera…</translation>
+    </message>
+    <message>
+        <source>Draw a line along a horizon or a wall: the photo straightens.</source>
+        <translation>Traccia una linea lungo un orizzonte o un muro: la foto si raddrizza.</translation>
+    </message>
+</context>
+<context>
     <name>DevelopPage</name>
     <message>
         <source>Start again from defaults</source>
@@ -131,6 +213,38 @@
         <translation>Nascondi la barra della vista</translation>
     </message>
     <message>
+        <source>This photo is not cropped: nothing to copy.</source>
+        <translation>Questa foto non è ritagliata: nulla da copiare.</translation>
+    </message>
+    <message>
+        <source>Crop copied.</source>
+        <translation>Ritaglio copiato.</translation>
+    </message>
+    <message>
+        <source>To the {0} selected frames</source>
+        <translation>Sui {0} fotogrammi selezionati</translation>
+    </message>
+    <message>
+        <source>To the whole roll ({0})</source>
+        <translation>Su tutto il rullino ({0})</translation>
+    </message>
+    <message>
+        <source>Copy a crop first (Ctrl+Shift+C).</source>
+        <translation>Prima copia un ritaglio (Ctrl+Maiusc+C).</translation>
+    </message>
+    <message>
+        <source>Skipped, their scan has other proportions: {0}.</source>
+        <translation>Saltati, la scansione ha altre proporzioni: {0}.</translation>
+    </message>
+    <message>
+        <source>Skipped, their scan or settings cannot be read: {0}.</source>
+        <translation>Saltati, scansione o impostazioni illeggibili: {0}.</translation>
+    </message>
+    <message>
+        <source>Ctrl+Z undoes it.</source>
+        <translation>Ctrl+Z annulla.</translation>
+    </message>
+    <message>
         <source>The saved settings of this frame cannot be read. Replace them with the default settings? The scan is not touched.</source>
         <translation>Le impostazioni salvate di questo fotogramma non si possono leggere. Sostituirle con le impostazioni iniziali? La scansione non viene toccata.</translation>
     </message>
@@ -147,6 +261,16 @@
         <translation>Le impostazioni salvate di questo fotogramma non si possono leggere. L&apos;anteprima usa quelle di partenza; non è stato cambiato nulla.</translation>
     </message>
     <message>
+        <source>The scan is no longer where it was:
+{0}
+
+If you moved it, open the Library and choose “Find the folder…”. The other frames of the roll work as usual.</source>
+        <translation>La scansione non è più dov&apos;era:
+{0}
+
+Se l&apos;hai spostata, apri la Libreria e scegli “Trova la cartella…”. Gli altri fotogrammi del rullino funzionano come al solito.</translation>
+    </message>
+    <message>
         <source>The roll cannot be read:
 {0}</source>
         <translation>Il rullino non si può leggere:
@@ -155,6 +279,14 @@
     <message>
         <source>From blank film {0}</source>
         <translation>Da pellicola vuota {0}</translation>
+    </message>
+    <message>
+        <source>Crop pasted on 1 frame.</source>
+        <translation>Ritaglio incollato su 1 fotogramma.</translation>
+    </message>
+    <message>
+        <source>Crop pasted on {0} frames.</source>
+        <translation>Ritaglio incollato su {0} fotogrammi.</translation>
     </message>
     <message>
         <source>Automatic</source>
@@ -225,16 +357,6 @@ Importa un rullino, poi apri un fotogramma dalla Libreria (D o doppio clic).</tr
     <message>
         <source>Frame not found</source>
         <translation>Fotogramma non trovato</translation>
-    </message>
-    <message>
-        <source>The scan is no longer where it was:
-{0}
-
-Move it back, or remove the roll and import it again. The other frames of the roll work as usual.</source>
-        <translation>La scansione non è più dov&apos;era:
-{0}
-
-Rimettila al suo posto, oppure togli il rullino e importalo di nuovo. Gli altri fotogrammi del rullino funzionano come sempre.</translation>
     </message>
     <message>
         <source>The measurements of this roll are missing or from an older version of Camera Oscura.
@@ -358,8 +480,20 @@ Rimisura il rullino per svilupparlo: scelti, scartati e rotazioni restano.</tran
         <translation>Geometria</translation>
     </message>
     <message>
-        <source>Puts Manual angle and Inset back to their defaults</source>
-        <translation>Riporta Angolo manuale e Margine ai valori iniziali</translation>
+        <source>Puts Angle and Inset back to their defaults</source>
+        <translation>Riporta Angolo e Margine ai valori di partenza</translation>
+    </message>
+    <message>
+        <source>Auto crop, Straighten and Inset are off: this photo uses your own crop.</source>
+        <translation>Ritaglio automatico, Raddrizza e Margine sono spenti: su questa foto vale il tuo ritaglio manuale.</translation>
+    </message>
+    <message>
+        <source>Automatic</source>
+        <translation>Automatico</translation>
+    </message>
+    <message>
+        <source>Manual</source>
+        <translation>Manuale</translation>
     </message>
     <message>
         <source>Rotate left (Ctrl+[)</source>
@@ -372,6 +506,62 @@ Rimisura il rullino per svilupparlo: scelti, scartati e rotazioni restano.</tran
     <message>
         <source>Edge text reads backwards? Use Flip.</source>
         <translation>Le scritte del bordo si leggono al contrario? Usa Rifletti.</translation>
+    </message>
+    <message>
+        <source>Crop (R)</source>
+        <translation>Ritaglia (R)</translation>
+    </message>
+    <message>
+        <source>Shows the whole scan and lets you choose the crop by hand</source>
+        <translation>Mostra la scansione intera e ti fa scegliere il ritaglio a mano</translation>
+    </message>
+    <message>
+        <source>Copy crop</source>
+        <translation>Copia ritaglio</translation>
+    </message>
+    <message>
+        <source>Copies this crop, to paste it on other frames (Ctrl+Shift+C)</source>
+        <translation>Copia questo ritaglio, per incollarlo su altri fotogrammi (Ctrl+Maiusc+C)</translation>
+    </message>
+    <message>
+        <source>Puts the copied crop here: same position, same size (Ctrl+Shift+V)</source>
+        <translation>Mette qui il ritaglio copiato: stessa posizione, stessa misura (Ctrl+Maiusc+V)</translation>
+    </message>
+    <message>
+        <source>Choose the frames to paste the crop on</source>
+        <translation>Scegli su quali fotogrammi incollare il ritaglio</translation>
+    </message>
+    <message>
+        <source>Back to automatic</source>
+        <translation>Torna all&apos;automatico</translation>
+    </message>
+    <message>
+        <source>Removes your crop and goes back to the automatic one</source>
+        <translation>Toglie il tuo ritaglio e torna a quello automatico</translation>
+    </message>
+    <message>
+        <source>Ruler</source>
+        <translation>Righello</translation>
+    </message>
+    <message>
+        <source>Ruler: draw a line along a horizon or a wall</source>
+        <translation>Righello: traccia una linea lungo un orizzonte o un muro</translation>
+    </message>
+    <message>
+        <source>The colours still follow the last measurement: to use this crop, measure the roll again.</source>
+        <translation>I colori seguono ancora l&apos;ultima misura: per usare questo ritaglio rimisura il rullino.</translation>
+    </message>
+    <message>
+        <source>Re-measure the roll</source>
+        <translation>Rimisura il rullino</translation>
+    </message>
+    <message>
+        <source>Paste crop</source>
+        <translation>Incolla ritaglio</translation>
+    </message>
+    <message>
+        <source>Paste on {0} photos</source>
+        <translation>Incolla su {0} foto</translation>
     </message>
     <message>
         <source>White balance</source>
@@ -615,6 +805,10 @@ Rimisura il rullino per svilupparlo: scelti, scartati e rotazioni restano.</tran
     <message>
         <source>Show the folder at the end</source>
         <translation>Mostra la cartella alla fine</translation>
+    </message>
+    <message>
+        <source>Opens the folder in the Finder when the export has finished well.</source>
+        <translation>Apre la cartella nel Finder quando l&apos;esportazione è finita bene.</translation>
     </message>
     <message>
         <source>Opens the folder in File Explorer when the export has finished well.</source>
@@ -889,6 +1083,65 @@ Rimisura il rullino per svilupparlo: scelti, scartati e rotazioni restano.</tran
     </message>
 </context>
 <context>
+    <name>FindScansDialog</name>
+    <message>
+        <source>Find the folder</source>
+        <translation>Trova la cartella</translation>
+    </message>
+    <message>
+        <source>Found {0} files out of {1}</source>
+        <translation>Trovati {0} file su {1}</translation>
+    </message>
+    <message>
+        <source>Missing from the folder {0} and its subfolders:</source>
+        <translation>Nella cartella {0} e nelle sue sottocartelle mancano:</translation>
+    </message>
+    <message>
+        <source>These have the same name but a different file size, so they may be other photos (cameras use the same names again):</source>
+        <translation>Questi hanno lo stesso nome ma un peso diverso, quindi possono essere altre foto (le fotocamere riusano gli stessi nomi):</translation>
+    </message>
+    <message>
+        <source>Link these too: they are the right scans</source>
+        <translation>Collega anche questi: sono le scansioni giuste</translation>
+    </message>
+    <message>
+        <source>This roll was imported with an earlier version, so the app can only compare the file names. Make sure that {0} is the folder of this roll.</source>
+        <translation>Questo rullino è stato importato con una versione precedente: l&apos;app può confrontare solo i nomi dei file. Controlla che {0} sia la cartella di questo rullino.</translation>
+    </message>
+    <message>
+        <source>The folder is very large and was searched only in part: choose one closer to the scans.</source>
+        <translation>La cartella è molto grande ed è stata guardata solo in parte: scegline una più vicina alle scansioni.</translation>
+    </message>
+    <message>
+        <source>Picks and edits stay. Your scans are not touched. You can look for the missing files later.</source>
+        <translation>Scelte e modifiche restano; le scansioni non si toccano. Puoi cercare i file mancanti in un secondo momento.</translation>
+    </message>
+    <message>
+        <source>Picks and edits stay. Your scans are not touched.</source>
+        <translation>Scelte e modifiche restano; le scansioni non si toccano.</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Annulla</translation>
+    </message>
+    <message>
+        <source>Choose another folder…</source>
+        <translation>Scegli un&apos;altra cartella…</translation>
+    </message>
+    <message>
+        <source>{0} and {1} more</source>
+        <translation>{0} e altri {1}</translation>
+    </message>
+    <message>
+        <source>Link the file found</source>
+        <translation>Collega il file trovato</translation>
+    </message>
+    <message>
+        <source>Link the {0} files found</source>
+        <translation>Collega i {0} file trovati</translation>
+    </message>
+</context>
+<context>
     <name>FrameMenu</name>
     <message>
         <source>Remove Frame from Catalog…</source>
@@ -897,6 +1150,16 @@ Rimisura il rullino per svilupparlo: scelti, scartati e rotazioni restano.</tran
     <message>
         <source>Remove {0} Frames from Catalog…</source>
         <translation>Togli {0} fotogrammi dal catalogo…</translation>
+    </message>
+    <message>
+        <source>Show in Folder</source>
+        <translation>Mostra nella cartella</translation>
+    </message>
+    <message>
+        <source>It is no longer where it was:
+{0}</source>
+        <translation>Non è più dov&apos;era:
+{0}</translation>
     </message>
     <message>
         <source>Pick</source>
@@ -909,6 +1172,18 @@ Rimisura il rullino per svilupparlo: scelti, scartati e rotazioni restano.</tran
     <message>
         <source>Unflag</source>
         <translation>Togli segno</translation>
+    </message>
+    <message>
+        <source>Rotate Left</source>
+        <translation>Ruota a sinistra</translation>
+    </message>
+    <message>
+        <source>Rotate Right</source>
+        <translation>Ruota a destra</translation>
+    </message>
+    <message>
+        <source>Flip Horizontal</source>
+        <translation>Rifletti</translation>
     </message>
     <message>
         <source>Open in Develop</source>
@@ -1154,6 +1429,14 @@ Import the scans of a roll to see its contact sheet.</source>
 Importa le scansioni di un rullino per vederne il provino.</translation>
     </message>
     <message>
+        <source>Ignore</source>
+        <translation>Ignora</translation>
+    </message>
+    <message>
+        <source>Split the roll…</source>
+        <translation>Dividi il rullino…</translation>
+    </message>
+    <message>
         <source>Drag the left edge of this panel to enlarge the preview.</source>
         <translation>Trascina il bordo sinistro di questo pannello per ingrandire l&apos;anteprima.</translation>
     </message>
@@ -1254,10 +1537,6 @@ Importa le scansioni di un rullino per vederne il provino.</translation>
         <translation>Fotogramma {0}</translation>
     </message>
     <message>
-        <source>{0} selected · P, X and U act on all of them</source>
-        <translation>{0} selezionati · P, X e U agiscono su tutti</translation>
-    </message>
-    <message>
         <source>{0} · session {1}</source>
         <translation>{0} · sessione {1}</translation>
     </message>
@@ -1302,6 +1581,54 @@ Importa le scansioni di un rullino per vederne il provino.</translation>
         <translation>Rimisura il rullino</translation>
     </message>
     <message>
+        <source>Hide rejected frames</source>
+        <translation>Nascondi gli scartati</translation>
+    </message>
+    <message>
+        <source>Find the folder…</source>
+        <translation>Trova la cartella…</translation>
+    </message>
+    <message>
+        <source>Rotate left</source>
+        <translation>Ruota a sinistra</translation>
+    </message>
+    <message>
+        <source>Rotate right</source>
+        <translation>Ruota a destra</translation>
+    </message>
+    <message>
+        <source>Flip horizontal</source>
+        <translation>Rifletti</translation>
+    </message>
+    <message>
+        <source>Rejected frames are hidden. Click to show them again.</source>
+        <translation>Gli scartati sono nascosti. Clicca per mostrarli di nuovo.</translation>
+    </message>
+    <message>
+        <source>Hide rejected frames, with any filter. The “Rejected” filter always shows them.</source>
+        <translation>Nascondi gli scartati, con qualunque filtro. Il filtro “Scartati” li mostra sempre.</translation>
+    </message>
+    <message>
+        <source>All the frames are rejected and hidden</source>
+        <translation>Tutti i fotogrammi sono scartati e nascosti</translation>
+    </message>
+    <message>
+        <source>{0} selected · P, X, U, Rotate and Flip act on all of them</source>
+        <translation>{0} selezionati · P, X, U, Ruota e Rifletti agiscono su tutti</translation>
+    </message>
+    <message>
+        <source>1 frame not changed: scan missing or settings unreadable.</source>
+        <translation>1 fotogramma non cambiato: scansione mancante o impostazioni illeggibili.</translation>
+    </message>
+    <message>
+        <source>{0} frames not changed: scan missing or settings unreadable.</source>
+        <translation>{0} fotogrammi non cambiati: scansione mancante o impostazioni illeggibili.</translation>
+    </message>
+    <message>
+        <source>Show in Folder</source>
+        <translation>Mostra nella cartella</translation>
+    </message>
+    <message>
         <source>Remove Roll from Catalog…</source>
         <translation>Togli il rullino dal catalogo…</translation>
     </message>
@@ -1320,6 +1647,54 @@ Picks and thumbnails of this roll are deleted. Your scans are not touched.</sour
         <translation>Togliere “{0}” dal catalogo?
 
 Scelti e miniature di questo rullino vengono eliminati. Le tue scansioni non vengono toccate.</translation>
+    </message>
+    <message>
+        <source>{0} scan out of {1} is no longer where it was ({2}).</source>
+        <translation>{0} scansione su {1} non è più dov&apos;era ({2}).</translation>
+    </message>
+    <message>
+        <source>{0} scans out of {1} are no longer where they were ({2}).</source>
+        <translation>{0} scansioni su {1} non sono più dove erano ({2}).</translation>
+    </message>
+    <message>
+        <source>The flat field or the film base file is no longer where it was ({0}).</source>
+        <translation>Il campo piatto o lo scatto della base non è più dov&apos;era ({0}).</translation>
+    </message>
+    <message>
+        <source>If you moved or renamed the folder, show where it is now: picks and edits stay.</source>
+        <translation>Se hai spostato o rinominato la cartella, indica dov&apos;è ora: scelte e modifiche restano.</translation>
+    </message>
+    <message>
+        <source>Find the folder of the scans</source>
+        <translation>Trova la cartella delle scansioni</translation>
+    </message>
+    <message>
+        <source>Find the folder</source>
+        <translation>Trova la cartella</translation>
+    </message>
+    <message>
+        <source>The scans could not be linked and the roll stays as it was: {0}</source>
+        <translation>Le scansioni non si sono potute collegare e il rullino resta com&apos;era: {0}</translation>
+    </message>
+    <message>
+        <source>1 file linked.</source>
+        <translation>1 file collegato.</translation>
+    </message>
+    <message>
+        <source>{0} files linked.</source>
+        <translation>{0} file collegati.</translation>
+    </message>
+    <message>
+        <source>This roll seems to contain two different films: in {0} frames out of {1} the film base has a different color. Measured together, the frames take on a color cast. You can split them into two rolls.</source>
+        <translation>Questo rullino sembra contenere due pellicole diverse: in {0} foto su {1} la base ha un altro colore. Misurate insieme, le foto prendono una dominante. Puoi dividerle in due rullini.</translation>
+    </message>
+    <message>
+        <source>Split the Roll</source>
+        <translation>Dividi il rullino</translation>
+    </message>
+    <message>
+        <source>The roll could not be split and stays as it was: {0}</source>
+        <translation>Il rullino non si è potuto dividere e resta com&apos;era: {0}</translation>
     </message>
     <message>
         <source>Remove Frame</source>
@@ -1368,6 +1743,10 @@ Scelti e miniature di questo rullino vengono eliminati. Le tue scansioni non ven
     <message>
         <source>Cannot measure the roll ({0}): {1}</source>
         <translation>Impossibile misurare il rullino ({0}): {1}</translation>
+    </message>
+    <message>
+        <source>Cannot measure the roll: its scans are not where they were. Use “Find the folder…” first.</source>
+        <translation>Il rullino non si può misurare: le sue scansioni non sono dove erano. Usa prima “Trova la cartella…”.</translation>
     </message>
     <message>
         <source>Pause the import: the roll and its picks stay</source>
@@ -1561,6 +1940,18 @@ Il rullino viene tolto dal catalogo. Le tue scansioni non vengono toccate.</tran
     <message>
         <source>Next Frame</source>
         <translation>Fotogramma successivo</translation>
+    </message>
+    <message>
+        <source>Crop</source>
+        <translation>Ritaglio</translation>
+    </message>
+    <message>
+        <source>Copy Crop</source>
+        <translation>Copia ritaglio</translation>
+    </message>
+    <message>
+        <source>Paste Crop</source>
+        <translation>Incolla ritaglio</translation>
     </message>
     <message>
         <source>Rotate Left</source>
@@ -2440,6 +2831,18 @@ Importarle di nuovo come un nuovo rullino?</translation>
         <translation>Canali mostrati</translation>
     </message>
     <message>
+        <source>Crop</source>
+        <translation>Ritaglio</translation>
+    </message>
+    <message>
+        <source>Composition lines</source>
+        <translation>Linee per comporre</translation>
+    </message>
+    <message>
+        <source>The lines in the menu of the crop bar and under the O key. Shift+O turns the triangles or the spiral. At least one stays on.</source>
+        <translation>Le linee nel menu della barra del ritaglio e con il tasto O. Maiusc+O gira i triangoli o la spirale. Ne resta sempre accesa almeno una.</translation>
+    </message>
+    <message>
         <source>JPEG</source>
         <translation>JPEG</translation>
     </message>
@@ -2652,6 +3055,26 @@ Importarle di nuovo come un nuovo rullino?</translation>
         <translation>Esci da prima, confronto, zoom, luci, schermo intero</translation>
     </message>
     <message>
+        <source>Crop: move it (Shift: larger steps)</source>
+        <translation>Ritaglio: sposta (Maiusc: passi più grandi)</translation>
+    </message>
+    <message>
+        <source>Crop: move the right / bottom side</source>
+        <translation>Ritaglio: muovi il lato destro / basso</translation>
+    </message>
+    <message>
+        <source>Crop: next composition lines</source>
+        <translation>Ritaglio: linee per comporre successive</translation>
+    </message>
+    <message>
+        <source>Crop: turn the triangles or the spiral</source>
+        <translation>Ritaglio: gira i triangoli o la spirale</translation>
+    </message>
+    <message>
+        <source>Crop: confirm / cancel</source>
+        <translation>Ritaglio: conferma / annulla</translation>
+    </message>
+    <message>
         <source>Rename the roll</source>
         <translation>Rinomina il rullino</translation>
     </message>
@@ -2823,6 +3246,65 @@ Importarle di nuovo come un nuovo rullino?</translation>
     <message>
         <source>{0} value</source>
         <translation>Valore di {0}</translation>
+    </message>
+</context>
+<context>
+    <name>SplitRollDialog</name>
+    <message>
+        <source>Split the Roll</source>
+        <translation>Dividi il rullino</translation>
+    </message>
+    <message>
+        <source>Split “{0}” into two rolls</source>
+        <translation>Dividi “{0}” in due rullini</translation>
+    </message>
+    <message>
+        <source>Frames are grouped by the color of the film base. If one is in the wrong group, select it and move it.</source>
+        <translation>Le foto sono divise per colore della base. Se una è nel gruppo sbagliato, selezionala e spostala.</translation>
+    </message>
+    <message>
+        <source>! to check</source>
+        <translation>! da controllare</translation>
+    </message>
+    <message>
+        <source>“! to check”: the film base of this frame was not found, or it matches neither group, so the group is a guess.</source>
+        <translation>“! da controllare”: la base di questa foto non è stata trovata, o non somiglia a nessuno dei due gruppi, quindi il gruppo è solo probabile.</translation>
+    </message>
+    <message>
+        <source>Edits, picks and crops stay. Both rolls keep the film profile: check it afterwards. The app then re-measures the two rolls. Your scans are not touched. A split roll cannot be joined again.</source>
+        <translation>Modifiche, scelte P/X e ritagli restano. Tutti e due i rullini tengono il profilo pellicola: controllalo dopo. Poi l&apos;app rimisura i due rullini. Le scansioni non si toccano. Un rullino diviso non si può riunire.</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Annulla</translation>
+    </message>
+    <message>
+        <source>Split into two rolls</source>
+        <translation>Dividi in due rullini</translation>
+    </message>
+    <message>
+        <source>Move →</source>
+        <translation>Sposta →</translation>
+    </message>
+    <message>
+        <source>Move to the second roll</source>
+        <translation>Sposta nel secondo rullino</translation>
+    </message>
+    <message>
+        <source>← Move</source>
+        <translation>← Sposta</translation>
+    </message>
+    <message>
+        <source>Move to the first roll</source>
+        <translation>Sposta nel primo rullino</translation>
+    </message>
+    <message>
+        <source>1 frame</source>
+        <translation>1 foto</translation>
+    </message>
+    <message>
+        <source>{0} frames</source>
+        <translation>{0} foto</translation>
     </message>
 </context>
 <context>
@@ -3056,12 +3538,12 @@ Importarle di nuovo come un nuovo rullino?</translation>
         <translation>Specchia l&apos;immagine da sinistra a destra, per le scansioni fatte dal lato dell&apos;emulsione.</translation>
     </message>
     <message>
-        <source>Manual angle</source>
-        <translation>Angolo manuale</translation>
+        <source>Angle</source>
+        <translation>Angolo</translation>
     </message>
     <message>
-        <source>Straightens by hand, in degrees, on top of the automatic straightening. Positive turns clockwise.</source>
-        <translation>Raddrizza a mano, in gradi, in aggiunta al raddrizzamento automatico. Positivo gira in senso orario.</translation>
+        <source>Straightens the photo by hand, in degrees. Positive turns clockwise.</source>
+        <translation>Raddrizza la foto a mano, in gradi. Positivo gira in senso orario.</translation>
     </message>
     <message>
         <source>Inset</source>
@@ -3090,10 +3572,6 @@ Importarle di nuovo come un nuovo rullino?</translation>
 <context>
     <name>warnings</name>
     <message>
-        <source>No frame found: the whole scan is used. You can straighten it by hand with Manual angle.</source>
-        <translation>Nessun fotogramma trovato: si usa la scansione intera. Puoi raddrizzarla a mano con Angolo manuale.</translation>
-    </message>
-    <message>
         <source>One edge of the frame is not clearly visible: check the crop.</source>
         <translation>Un bordo del fotogramma non si vede bene: controlla il ritaglio.</translation>
     </message>
@@ -3114,8 +3592,16 @@ Importarle di nuovo come un nuovo rullino?</translation>
         <translation>Il ritaglio sembra togliere più del solito: controllalo.</translation>
     </message>
     <message>
-        <source>Auto crop not applied: the frame found did not look right, so the whole scan is used. You can straighten it by hand with Manual angle.</source>
-        <translation>Ritaglio automatico non applicato: il fotogramma trovato non sembrava giusto, quindi si usa la scansione intera. Puoi raddrizzarla a mano con Angolo manuale.</translation>
+        <source>No frame found: the whole scan is used. You can crop it by hand in Develop with Crop (R).</source>
+        <translation>Fotogramma non trovato: si usa la scansione intera. Puoi ritagliarla a mano nello Sviluppo con Ritaglia (R).</translation>
+    </message>
+    <message>
+        <source>Auto crop not applied: the frame found did not look right, so the whole scan is used. You can crop it by hand in Develop with Crop (R).</source>
+        <translation>Ritaglio automatico non applicato: il fotogramma trovato non sembrava giusto, quindi si usa la scansione intera. Ritagliala tu nello Sviluppo: Ritaglia (R).</translation>
+    </message>
+    <message>
+        <source>The colours still follow the last measurement: to use your own crop, measure the roll again.</source>
+        <translation>I colori seguono ancora l&apos;ultima misura: per usare il tuo ritaglio rimisura il rullino.</translation>
     </message>
     <message>
         <source>Auto crop uncertain: check that it is right.</source>

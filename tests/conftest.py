@@ -90,7 +90,7 @@ def _no_narrow_screen_rule():
     """Lo schermo finto della piattaforma offscreen è largo 800 px: la regola degli schermi
     stretti (`MainWindow.fit_screen`, `fit_dialog`, `_back_on_screen`) chiuderebbe un
     pannello laterale, stringerebbe le finestre di dialogo e riporterebbe la finestra (minimo
-    1246 px) dentro lo schermo in ogni test. Spenta qui; la regola si prova in
+    1290 px) dentro lo schermo in ogni test. Spenta qui; la regola si prova in
     sottoprocessi con uno schermo vero di 1366 × 768 al 125% (`test_ui_narrow_screens_and_links.py`).
     Senza la fixture `monkeypatch`: richiesta qui, si creerebbe prima della finestra del test e
     annullerebbe le sostituzioni del test DOPO la chiusura della finestra."""

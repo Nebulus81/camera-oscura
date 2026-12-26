@@ -18,6 +18,7 @@ nelle preferenze torna a quello di partenza. La finestra non scrive file: dà le
 
 from __future__ import annotations
 
+import sys
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
@@ -471,7 +472,9 @@ class ExportDialog(QDialog):
         b.addWidget(self.folder_error)
         self.show_folder = QCheckBox(self.tr("Show the folder at the end"))
         self.show_folder.setChecked(_flag(settings, "show_folder", True))
-        self.show_folder.setToolTip(self.tr("Opens the folder in File Explorer when the export has finished well."))
+        self.show_folder.setToolTip(
+            self.tr("Opens the folder in the Finder when the export has finished well.") if sys.platform == "darwin"
+            else self.tr("Opens the folder in File Explorer when the export has finished well."))
         self.compress = QCheckBox(self.tr("Compress the DNG (lossless)"))
         self.compress.setChecked(stored_compress(settings))
         self.compress.setToolTip(self.tr("Smaller file, but some programs based on LibRaw may not open it."))

@@ -311,7 +311,8 @@ def test_old_version_roll_gets_a_backup_on_the_first_change(app, window, tmp_pat
     assert panel.frame_title.title.text() == "Frame 1A" and panel.edits["place"].text() == "Bologna"
     choose(panel.aperture, 4.0)
     backup = window.catalog.backups / f"roll_{roll_id}_v1.json"
-    assert json.loads(backup.read_text(encoding="utf-8"))["spec"] == old
+    assert json.loads(backup.read_text(encoding="utf-8"))["spec"] == {
+        **old, "sizes": {"vecchio": {"A.CR3": 1, "B.CR3": 1}}}  # il peso dei file, dall'importazione
     data = window.catalog.roll_data(roll_id)
     assert data["schema_version"] == 2 and data["metadata"] == old["metadata"]
     assert data["frames"][0]["rotation"] == 2 and data["frames"][0]["metadata"] == {"f_number": 4.0}

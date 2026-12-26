@@ -23,8 +23,8 @@ import math
 import re
 from dataclasses import replace
 
-from PySide6.QtCore import QT_TRANSLATE_NOOP, QCoreApplication, QEvent, QPointF, QRectF, QSettings, Qt, Signal
-from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPen, QPolygonF
+from PySide6.QtCore import QT_TRANSLATE_NOOP, QCoreApplication, QEvent, QPointF, QRectF, QSettings, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QIcon, QLinearGradient, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy, QSlider, QStyle, QStyleOptionSlider,
     QToolButton, QVBoxLayout, QWidget,
@@ -38,6 +38,7 @@ from camera_oscura.core.render import HighlightStats, Settings
 from camera_oscura.ui.dialogs.import_roll import info_button
 from camera_oscura.ui.dialogs.settings import section_title
 from camera_oscura.ui import motion
+from camera_oscura.ui.keys import native_keys
 from camera_oscura.ui.prefs import pref_bool
 from camera_oscura.ui.themes.theme import keyboard_focus, svg_icon
 from camera_oscura.ui.widgets.segments import equal_segments
@@ -149,6 +150,8 @@ class _ValueEdit(QLineEdit):
             self.clearFocus()
             return
         super().keyPressEvent(event)
+        if event.key() in (Qt.Key_Return, Qt.Key_Enter):
+            event.accept()  # conferma il numero, non anche il ritaglio in corso
 
     def mouseReleaseEvent(self, event) -> None:
         super().mouseReleaseEvent(event)
@@ -387,6 +390,7 @@ class ToggleRow(QWidget):
         row.setContentsMargins(0, 1, 0, 1)
         row.setSpacing(6)
         self.box = QCheckBox(QCoreApplication.translate("core", toggle.label))
+        self.box.setProperty("inactive", False)
         self.box.toggled.connect(lambda on: self.edited.emit(toggle.id, on))
         row.addWidget(self.box)
         row.addStretch(1)
@@ -400,7 +404,51 @@ class ToggleRow(QWidget):
         self.box.setChecked(checked)
         self.box.blockSignals(False)
         self.box.setEnabled(enabled)
+        if self.box.property("inactive") == enabled:  # si vede che non agisce (foglio di stile)
+            self.box.setProperty("inactive", not enabled)
+            self.box.style().unpolish(self.box)
+            self.box.style().polish(self.box)
         self.value_label.setText(value)
+
+
+class _Clip(QWidget):
+    """Riquadro attorno al contenuto di una sezione: può essere più basso del contenuto, che resta alla
+    sua altezza giusta e viene tagliato sotto. Senza, mentre la sezione si apre il layout comprimeva
+    pulsanti e scritte uno sull'altro."""
+
+    def __init__(self, body: QWidget) -> None:
+        super().__init__()
+        self.body = body
+        body.setParent(self)
+        body.installEventFilter(self)
+        policy = self.sizePolicy()
+        policy.setHeightForWidth(True)
+        self.setSizePolicy(policy)
+
+    def hasHeightForWidth(self) -> bool:  # noqa: N802 (nome di Qt)
+        return True
+
+    def heightForWidth(self, width: int) -> int:  # noqa: N802
+        body = self.body
+        return body.heightForWidth(width) if body.hasHeightForWidth() else body.sizeHint().height()
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return self.body.sizeHint()
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        return self.body.minimumSizeHint()
+
+    def _place(self) -> None:
+        self.body.resize(self.width(), max(self.height(), self.heightForWidth(self.width())))
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        self._place()
+
+    def eventFilter(self, obj, event) -> bool:  # noqa: N802
+        if event.type() == QEvent.LayoutRequest:  # righe aggiunte, tolte o cambiate
+            self.updateGeometry()
+            self._place()
+        return False
 
 
 class Section(QWidget):
@@ -461,7 +509,9 @@ class Section(QWidget):
             bottom.addStretch(1)
             bottom.addWidget(self.reset_button)
             body.addLayout(bottom)
-        col.addWidget(self.body)
+        self.clip = _Clip(self.body)
+        col.addWidget(self.clip)
+        self._sliding = None  # l'animazione in corso
         is_open = prefs.value(SECTIONS_KEY + section_id, True)
         self.header.setChecked(is_open in (True, "true"))
         self._toggled(self.header.isChecked(), save=False)
@@ -479,21 +529,23 @@ class Section(QWidget):
 
     def _slide(self, is_open: bool, animated: bool) -> None:
         """Il contenuto si apre o si chiude scorrendo in altezza (SECTION_MS), o subito."""
-        body = self.body
-        if not (animated and self.isVisible() and motion.allowed()):
-            body.setMaximumHeight(MAX_HEIGHT)
-            body.setVisible(is_open)
-            return
-        start = body.height() if body.isVisible() else 0
-        body.setMaximumHeight(start)
-        body.setVisible(True)
-        end = body.sizeHint().height() if is_open else 0
+        clip = self.clip
+        motion.stop(self._sliding)  # clic a metà: si riparte dall'altezza raggiunta
+        self._sliding = None
 
         def done() -> None:
-            body.setMaximumHeight(MAX_HEIGHT)
-            body.setVisible(self.header.isChecked())
+            clip.setMaximumHeight(MAX_HEIGHT)
+            clip.setVisible(self.header.isChecked())
 
-        motion.animate(start, end, motion.SECTION_MS, lambda h: body.setMaximumHeight(round(h)), done)
+        if not (animated and self.isVisible() and motion.allowed()):
+            done()
+            return
+        start = clip.height() if clip.isVisible() else 0
+        clip.setMaximumHeight(start)
+        clip.setVisible(True)
+        end = clip.heightForWidth(clip.width()) if is_open else 0
+        self._sliding = motion.animate(start, end, motion.SECTION_MS,
+                                       lambda h: clip.setMaximumHeight(round(h)), done)
 
     def _draw_chevron(self) -> None:
         name = "chevron_down" if self.header.isChecked() else "chevron_right"
@@ -552,16 +604,40 @@ class HistogramView(QWidget):
             p.drawPolygon(QPolygonF(points))
 
 
+def note_box(text: str) -> tuple[QFrame, QLabel]:
+    """Un avviso nel pannello: riquadro ambra con il testo."""
+    box = QFrame()
+    box.setObjectName("warnBox")
+    col = QVBoxLayout(box)
+    col.setContentsMargins(9, 7, 9, 7)
+    col.setSpacing(7)
+    label = QLabel(text)
+    label.setObjectName("warnText")
+    label.setWordWrap(True)
+    col.addWidget(label)
+    box.hide()
+    return box, label
+
+
 class DevelopPanel(QWidget):
     """Tutto il lato destro. `edited(kind, key, value)`: una modifica (vedi apply_edit);
-    `rotateRequested(±1)`: i pulsanti di rotazione (stessa azione di Ctrl+[ / Ctrl+])."""
+    `rotateRequested(±1)`: i pulsanti di rotazione (stessa azione di Ctrl+[ / Ctrl+]); gli altri
+    segnali: i pulsanti del ritaglio a mano."""
 
     edited = Signal(str, str, object)
     rotateRequested = Signal(int)
+    cropRequested = Signal(bool)  # pulsante "Crop (R)" acceso o spento
+    rulerRequested = Signal(bool)
+    copyCropRequested = Signal()
+    pasteCropRequested = Signal()
+    pasteMenuRequested = Signal()  # la freccia accanto a "Paste crop"
+    automaticRequested = Signal()  # "Back to automatic"
+    remeasureRequested = Signal()
 
     def __init__(self, prefs: QSettings, parent=None) -> None:
         super().__init__(parent)
         self.setObjectName("developPanel")
+        self.colors: dict[str, str] = {}
         col = QVBoxLayout(self)
         # le schede d'archivio staccate dai bordi; a destra meno, c'è già la barra di scorrimento:
         # alla larghezza minima (290) il contenuto entra intero
@@ -685,18 +761,30 @@ class DevelopPanel(QWidget):
         # Rifletti sono scelte, non cursori, e restano
         self.geometry = Section("geometry", self.tr("Geometry"), prefs, reset=True)
         self.geometry.resetRequested.connect(lambda: self._reset_rows(self.geometry_sliders.values()))
-        self.geometry.reset_button.setToolTip(self.tr("Puts Manual angle and Inset back to their defaults"))
+        self.geometry.reset_button.setToolTip(self.tr("Puts Angle and Inset back to their defaults"))
         content = self.geometry.content
         self.geometry_rows = {}
         for toggle in GEOMETRY_TOGGLES:
             row = self.geometry_rows[toggle.id] = ToggleRow(toggle)
             row.edited.connect(lambda key, on: self.edited.emit(EDIT_GEOMETRY, key, on))
-            content.addWidget(row)
+        self.geometry_sliders = {}
+        for control in GEOMETRY_SLIDERS:
+            row = self.geometry_sliders[control.parameter.id] = SliderRow(control.parameter, control.scale)
+            row.edited.connect(lambda key, value: self.edited.emit(EDIT_GEOMETRY, key, value))
+        # Ciò che l'app trova da sola, poi ciò che si fa a mano
+        self.crop_note, _ = note_box(self.tr(
+            "Auto crop, Straighten and Inset are off: this photo uses your own crop."))
+        content.addWidget(section_title(self.tr("Automatic")))
+        for widget in (self.geometry_rows["crop"], self.geometry_rows["straighten"], self.geometry_sliders["inset"],
+                       self.crop_note, self.geometry_rows["perspective"], self.geometry_rows["curvature"],
+                       self.geometry_rows["auto_rotate"], section_title(self.tr("Manual"))):
+            content.addWidget(widget)
+        self._build_crop_buttons(content)
         tools = QHBoxLayout()
         tools.setSpacing(6)
         self.icon_buttons: dict[str, QToolButton] = {}
-        for icon, name, turns in (("rotate_left", self.tr("Rotate left (Ctrl+[)"), -1),
-                                  ("rotate_right", self.tr("Rotate right (Ctrl+])"), 1)):
+        for icon, name, turns in (("rotate_left", native_keys(self.tr("Rotate left (Ctrl+[)")), -1),
+                                  ("rotate_right", native_keys(self.tr("Rotate right (Ctrl+])")), 1)):
             button = self.icon_buttons[icon] = QToolButton()
             button.setObjectName("toolButton")
             button.setToolTip(name)
@@ -719,11 +807,6 @@ class DevelopPanel(QWidget):
         self.flip_hint.setObjectName("hint")
         self.flip_hint.setWordWrap(True)
         content.addWidget(self.flip_hint)
-        self.geometry_sliders = {}
-        for control in GEOMETRY_SLIDERS:
-            row = self.geometry_sliders[control.parameter.id] = SliderRow(control.parameter, control.scale)
-            row.edited.connect(lambda key, value: self.edited.emit(EDIT_GEOMETRY, key, value))
-            content.addWidget(row)
         col.addWidget(self.geometry)
 
         # Pannelli dei cursori del registro, nell'ordine di PANEL_LABELS
@@ -751,6 +834,94 @@ class DevelopPanel(QWidget):
         col.addStretch(1)
         for section in self.sections():
             section.header.toggled.connect(lambda on, s=section: self._section_opened(s, on))
+
+    def _build_crop_buttons(self, content: QVBoxLayout) -> None:
+        """Ritaglia, Copia e Incolla, Torna all'automatico, l'angolo, il righello, la nota della rimisura."""
+        self.crop_button = QPushButton(self.tr("Crop (R)"))
+        self.crop_button.setObjectName("cropButton")
+        self.crop_button.setCheckable(True)
+        self.crop_button.setToolTip(self.tr("Shows the whole scan and lets you choose the crop by hand"))
+        self.crop_button.clicked.connect(self.cropRequested)
+        content.addWidget(self.crop_button)
+        self.copy_button = QPushButton(self.tr("Copy crop"))
+        self.copy_button.setToolTip(native_keys(
+            self.tr("Copies this crop, to paste it on other frames (Ctrl+Shift+C)")))
+        self.copy_button.clicked.connect(lambda: self.copyCropRequested.emit())
+        self.paste_button = QPushButton()
+        self.paste_button.setToolTip(native_keys(
+            self.tr("Puts the copied crop here: same position, same size (Ctrl+Shift+V)")))
+        self.paste_button.clicked.connect(lambda: self.pasteCropRequested.emit())
+        self.paste_more = QToolButton()
+        self.paste_more.setObjectName("toolButton")
+        self.paste_more.setIconSize(QSize(22, 22))
+        self.paste_more.setFixedWidth(28)
+        self.paste_more.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Minimum)  # alta quanto Incolla
+        self.paste_more.setToolTip(self.tr("Choose the frames to paste the crop on"))
+        self.paste_more.setAccessibleName(self.paste_more.toolTip())
+        self.paste_more.clicked.connect(lambda: self.pasteMenuRequested.emit())
+        self.automatic_button = QPushButton(self.tr("Back to automatic"))
+        self.automatic_button.setToolTip(self.tr("Removes your crop and goes back to the automatic one"))
+        self.automatic_button.setEnabled(False)
+        self.automatic_button.clicked.connect(lambda: self.automaticRequested.emit())
+        self.copy_button.setStyleSheet("padding: 0 6px;")
+        # Incolla e la freccia: un pulsante solo in due parti, con il bordo in comune
+        self.paste_button.setStyleSheet("padding: 0 6px; border-top-right-radius: 0; border-bottom-right-radius: 0;")
+        self.paste_more.setStyleSheet("padding: 0; border-left: 0; border-top-left-radius: 0; border-bottom-left-radius: 0;")
+        paste = QHBoxLayout()
+        paste.setSpacing(0)
+        paste.addWidget(self.paste_button, 1)
+        paste.addWidget(self.paste_more)
+        row = QHBoxLayout()
+        row.setSpacing(6)
+        row.addWidget(self.copy_button, 1)
+        row.addLayout(paste, 1)
+        content.addLayout(row)
+        content.addWidget(self.automatic_button)
+        content.addWidget(self.geometry_sliders["angle"])
+        self.ruler_button = QToolButton()
+        self.ruler_button.setObjectName("toolButton")
+        self.ruler_button.setText(self.tr("Ruler"))
+        self.ruler_button.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.ruler_button.setCheckable(True)
+        self.ruler_button.setToolTip(self.tr("Ruler: draw a line along a horizon or a wall"))
+        self.ruler_button.clicked.connect(self.rulerRequested)
+        content.addWidget(self.ruler_button, 0, Qt.AlignLeft)
+        self.remeasure_note, _ = note_box(self.tr(
+            "The colours still follow the last measurement: to use this crop, measure the roll again."))
+        self.remeasure_button = QPushButton(self.tr("Re-measure the roll"))
+        self.remeasure_button.clicked.connect(lambda: self.remeasureRequested.emit())
+        self.remeasure_note.layout().addWidget(self.remeasure_button, 0, Qt.AlignLeft)
+        content.addWidget(self.remeasure_note)
+
+    def set_crop_state(self, manual: bool, cropping: bool, ruler: bool, angle: float | None, remeasure: bool) -> None:
+        """Il gruppo del ritaglio: `manual` = vale (o si sta scegliendo) un ritaglio a mano,
+        `angle` = il suo angolo (None = quello delle impostazioni)."""
+        for key in ("crop", "straighten"):
+            row = self.geometry_rows[key]
+            if manual:
+                row.set_state(row.box.isChecked(), "", enabled=False)
+        self.geometry_sliders["inset"].setEnabled(not manual)
+        self.crop_note.setVisible(manual)
+        self.remeasure_note.setVisible(remeasure)
+        if angle is not None:
+            self.geometry_sliders["angle"].set_value(angle)
+        self.crop_button.setChecked(cropping)
+        self.set_ruler(ruler)
+
+    def set_ruler(self, on: bool) -> None:
+        self.ruler_button.setChecked(on)
+        self._crop_icons()
+
+    def set_paste(self, ready: bool, count: int) -> None:
+        """"Paste crop": spento finché non si è copiato un ritaglio; dice su quante foto agisce."""
+        self.paste_button.setText(self.tr("Paste crop") if count < 2 else self.tr("Paste on {0} photos").format(count))
+        self.paste_button.setEnabled(ready)
+        self.paste_more.setEnabled(ready)
+
+    def _crop_icons(self) -> None:
+        for name, button in (("crop", self.crop_button), ("ruler", self.ruler_button)):
+            if self.colors:
+                button.setIcon(svg_icon(name, self.colors["accent_ink" if button.isChecked() else "text"]))
 
     def _white_balance_row(self) -> QHBoxLayout:
         """"As shot / Custom" sopra Temperatura e Tinta (come Lightroom):
@@ -884,6 +1055,11 @@ class DevelopPanel(QWidget):
 
     def set_colors(self, colors: dict[str, str]) -> None:
         """Icone di rotazione e Rifletti nel colore del testo del tema."""
+        self.colors = colors
+        self._crop_icons()
+        arrow = svg_icon("chevron_down", colors["text"], 22)
+        arrow.addPixmap(svg_icon("chevron_down", colors["text3"], 22).pixmap(22), QIcon.Disabled)
+        self.paste_more.setIcon(arrow)
         for name, button in self.icon_buttons.items():
             button.setIcon(svg_icon(name, colors["text"]))
         self.histogram.background = QColor(colors["panel"])
@@ -917,5 +1093,5 @@ class DevelopPanel(QWidget):
     @staticmethod
     def _reset_rows(rows) -> None:
         for row in rows:
-            if row.value != row.parameter.default:
+            if row.isEnabled() and row.value != row.parameter.default:  # spento: non agisce, non si tocca
                 row._emit(row.parameter.default)

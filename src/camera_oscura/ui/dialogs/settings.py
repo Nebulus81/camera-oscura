@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
 )
 
 from camera_oscura.core.export.files import SPACE_ADOBE_RGB, SPACE_SRGB
+from camera_oscura.ui.keys import native_keys
 from camera_oscura.ui.prefs import pref_bool
 from camera_oscura.ui.themes.theme import DEFAULT_THEME, THEME_IDS, ThemeError, load_theme, theme_swatch
 from camera_oscura.ui.widgets.notes import restart_note
@@ -447,6 +448,29 @@ class SettingsDialog(QDialog):
             box.setChecked(key in chosen)
             box.toggled.connect(self._channels_toggled)
         self._row(layout, self.tr("Channels shown"), *self.channels.values())
+        from camera_oscura.ui.develop.crop_lines import LINE_KEYS, line_names, stored_lines
+        layout.addWidget(card_title(self.tr("Crop")))
+        self.crop_lines: dict[str, QCheckBox] = {}
+        lines, names, table = stored_lines(self.prefs), line_names(), QWidget()
+        grid = QGridLayout(table)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setHorizontalSpacing(18)
+        grid.setVerticalSpacing(8)
+        for index, key in enumerate(LINE_KEYS):
+            box = self.crop_lines[key] = QCheckBox(names[key])
+            box.setChecked(key in lines)
+            box.toggled.connect(self._crop_lines_toggled)
+            grid.addWidget(box, index // 3, index % 3)
+        self._row(layout, self.tr("Composition lines"), table, hint=self.tr(
+            "The lines in the menu of the crop bar and under the O key. Shift+O turns the triangles or the "
+            "spiral. At least one stays on."))
+
+    def _crop_lines_toggled(self) -> None:
+        chosen = [key for key, box in self.crop_lines.items() if box.isChecked()]
+        if not chosen:  # almeno una
+            self.sender().setChecked(True)
+            return
+        self.window_.develop.set_crop_lines(chosen)
 
     def _channels_toggled(self) -> None:
         chosen = "".join(k for k, b in self.channels.items() if b.isChecked())
@@ -613,8 +637,8 @@ class SettingsDialog(QDialog):
         menus = (
             (self.tr("General"), ("import", "export", "settings", "shortcuts", "minimize", "full_screen", "quit")),
             (self.tr("Modules and frames"), ("library", "develop", "previous", "next", "pick", "reject", "unflag")),
-            (self.tr("Develop"), ("rotate_left", "rotate_right", "flip", "before_after", "view_bar", "zoom",
-                                  "lights_out", "full_preview", "undo", "redo", "reset")),
+            (self.tr("Develop"), ("crop", "copy_crop", "paste_crop", "rotate_left", "rotate_right", "flip",
+                                  "before_after", "view_bar", "zoom", "lights_out", "full_preview", "undo", "redo", "reset")),
         )
         grid = QGridLayout()
         grid.setHorizontalSpacing(28)
@@ -645,6 +669,11 @@ class SettingsDialog(QDialog):
                 (self.tr("Move the zoomed photo"), (self.tr("drag"),)),
                 (self.tr("Redo (also the Windows standard)"), ("Ctrl", "Y")),
                 (self.tr("Leave a view mode (before, compare, zoom, lights, full screen)"), ("Esc",)),
+                (self.tr("Crop: move it (Shift: larger steps)"), ("←", "→", "↑", "↓")),
+                (self.tr("Crop: move the right / bottom side"), ("Ctrl", "←", "→", "↑", "↓")),
+                (self.tr("Crop: next composition lines"), ("O",)),
+                (self.tr("Crop: turn the triangles or the spiral"), (self.tr("Shift"), "O")),
+                (self.tr("Crop: confirm / cancel"), (self.tr("Enter"), "Esc")),
                 (self.tr("Rename the roll"), ("F2",)),
                 (self.tr("Remove the roll from the catalog"), (self.tr("Del"),)),
                 (self.tr("Move the compare divider"), (self.tr("Shift"), "←", "→")),
@@ -665,7 +694,7 @@ class SettingsDialog(QDialog):
         label = QLabel(text)
         label.setObjectName("settingsKey")
         line.addWidget(label, 1)
-        line.addWidget(_keys(*keys))
+        line.addWidget(_keys(*map(native_keys, keys)))
         layout.addWidget(row)
 
     def _advanced(self, layout: QVBoxLayout) -> None:

@@ -5,8 +5,8 @@ poche cose animate, rispetto della riduzione del movimento):
 - mai bloccare l'interfaccia: QVariantAnimation, nessuna attesa;
 - nessuna animazione mentre si trascina un cursore o si ricalcola l'anteprima (`busy`);
 - niente animazioni se Windows le ha ridotte (Impostazioni › Accessibilità › Effetti
-  animazione: SPI_GETCLIENTAREAANIMATION) e quando `ENABLED` è spento (i test lo spengono, per
-  restare deterministici);
+  animazione: SPI_GETCLIENTAREAANIMATION) o il Mac (Accessibilità › Riduci movimento), e quando
+  `ENABLED` è spento (i test lo spengono, per restare deterministici);
 - nessuna opzione nuova.
 Senza animazione si va subito allo stato finale: il risultato è sempre lo stesso.
 """
@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import sys
 
-from PySide6.QtCore import QEasingCurve, QEvent, QObject, QVariantAnimation
+from PySide6.QtCore import QEasingCurve, QEvent, QObject, Qt, QVariantAnimation
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QAbstractButton, QApplication, QGraphicsOpacityEffect, QPushButton, QToolButton, QWidget,
@@ -38,7 +38,14 @@ _running: set[QVariantAnimation] = set()  # tenute vive finché non finiscono
 
 
 def reduced_motion() -> bool:
-    """Windows chiede meno animazioni (o non si sa leggere: allora no)."""
+    """Il sistema chiede meno animazioni (o non si sa leggere: allora no)."""
+    if sys.platform == "darwin":  # Qt legge da sé "Riduci movimento"
+        app = QApplication.instance()
+        if app is None:
+            return False
+        hints = app.styleHints()  # in una variabile: in una riga sola PySide la cancella a metà
+        access = hints.accessibility()
+        return access.motionPreference() == Qt.MotionPreference.ReducedMotion
     if sys.platform != "win32":
         return False
     try:

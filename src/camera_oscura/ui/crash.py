@@ -3,20 +3,39 @@
 Avviata con pythonw.exe (o come eseguibile) l'app gira niente finestra dei comandi,
 quindi un errore non stampato andrebbe perso. Qui solo la libreria standard, così funziona
 anche se manca PySide6 o un altro pacchetto: il testo va in un file di registro
-(%APPDATA%\\CameraOscura\\error.log) e in una finestra di Windows.
+(%APPDATA%\\CameraOscura\\error.log; sul Mac ~/.config/CameraOscura/error.log) e in una finestra
+del sistema.
 """
 
 from __future__ import annotations
 
 import datetime
 import os
+import subprocess
 import sys
 import traceback
 from pathlib import Path
 
 
 def log_path() -> Path:
-    return Path(os.environ.get("APPDATA", Path.home())) / "CameraOscura" / "error.log"
+    """Accanto a preferenze e catalogo. Fuori da Windows QSettings (formato INI) usa ~/.config o
+    XDG_CONFIG_HOME: la stessa regola qui, senza importare Qt."""
+    folder = os.environ.get("APPDATA")
+    if not folder:
+        folder = Path.home() if sys.platform == "win32" else (
+            Path.home() / (os.environ.get("XDG_CONFIG_HOME") or ".config"))
+    return Path(folder) / "CameraOscura" / "error.log"
+
+
+def mac_alert(title: str, text: str) -> None:
+    """Finestra d'avviso del Mac con OK, anche senza Qt; aspetta la chiusura. I testi passano come
+    argomenti, mai dentro lo script: virgolette e barre non lo rompono."""
+    try:
+        subprocess.run(["osascript", "-e", "on run argv",
+                        "-e", "display alert (item 1 of argv) message (item 2 of argv)", "-e", "end run",
+                        title, text], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+    except OSError:
+        pass  # il testo è già in error.log o su stderr
 
 
 _native_log = None  # il file resta aperto per tutta la vita del processo: il faulthandler ci scrive al crash
@@ -120,8 +139,12 @@ def report(exc_type, exc, tb) -> None:
         path = None
     if sys.stderr is not None:  # con python.exe (console) si vede anche lì
         print(text, file=sys.stderr)
-    if sys.platform == "win32" and not os.environ.get("QT_QPA_PLATFORM") == "offscreen":
+    if os.environ.get("QT_QPA_PLATFORM") == "offscreen":
+        return
+    message = f"{exc_type.__name__}: {exc}\n\n" + (f"Details: {path}" if path else text[-1500:])
+    if sys.platform == "win32":
         import ctypes
 
-        message = f"{exc_type.__name__}: {exc}\n\n" + (f"Details: {path}" if path else text[-1500:])
         ctypes.windll.user32.MessageBoxW(None, message, "Camera Oscura – error", 0x10)
+    elif sys.platform == "darwin":
+        mac_alert("Camera Oscura – error", message)

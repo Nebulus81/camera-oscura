@@ -310,7 +310,7 @@ def test_develop_panels_in_italian(italian, tmp_path):
     panel = DevelopPanel(prefs(tmp_path))
     labels = {w.text() for w in panel.findChildren(QLabel)}
     assert {"Temperatura", "Esposizione", "Luci", "Ombre", "Vividezza", "Quantità", "Ruvidezza",
-            "Angolo manuale", "Margine", "PIÙ CIANO"} <= labels
+            "Angolo", "Margine", "PIÙ CIANO"} <= labels
     assert not {"Temperature", "Exposure", "Highlights", "Amount", "Inset"} & labels
     boxes = {w.text() for w in panel.findChildren(QCheckBox)}
     assert {"Campo piatto", "Livelli del rullino", "Ritaglio automatico", "Raddrizza"} <= boxes
@@ -359,8 +359,8 @@ def test_every_engine_warning_has_its_own_short_text(app, italian):
         for word in ("white point", "punto di bianco", "shared settings", "regolazioni comuni", "usually", "di solito"):
             assert word not in text.lower(), (code, word)
     # gli stessi nomi delle etichette dell'interfaccia (pannello Conversione, Geometria, Importa)
-    labels = (("Roll levels", "Film base", "Manual angle", "Auto crop") if not italian else
-              ("Livelli del rullino", "base della pellicola", "Angolo manuale", "Ritaglio automatico"))
+    labels = (("Roll levels", "Film base", "Crop (R)", "Auto crop") if not italian else
+              ("Livelli del rullino", "base della pellicola", "Ritaglia (R)", "Ritaglio automatico"))
     uses = {"roll_white_single_frame": 0, "roll_no_frames": 0, "roll_bad_axis": 0, "roll_excluded:scan_underexposed": 0,
             "auto_uncertain": 1, "not_uniform": 1, "too_small": 1, "frame_crop_rejected": 2, "frame_second_attempt": 3}
     for code, label in uses.items():
@@ -402,10 +402,10 @@ def test_crop_safety_warnings(app):
     assert english["frame_second_attempt"] == "Auto crop uncertain: check that it is right."
     assert italian_text["frame_second_attempt"] == "Ritaglio automatico incerto: controlla che sia giusto."
     assert english["frame_crop_rejected"].startswith("Auto crop not applied:")
-    assert "whole scan" in english["frame_crop_rejected"] and "Manual angle" in english["frame_crop_rejected"]
+    assert "whole scan" in english["frame_crop_rejected"] and "Crop (R)" in english["frame_crop_rejected"]
     assert italian_text["frame_crop_rejected"].startswith("Ritaglio automatico non applicato:")
     assert "scansione intera" in italian_text["frame_crop_rejected"]
-    assert "Angolo manuale" in italian_text["frame_crop_rejected"]
+    assert "Ritaglia (R)" in italian_text["frame_crop_rejected"]
 
 
 def test_flip_hint_in_both_languages(app, tmp_path):

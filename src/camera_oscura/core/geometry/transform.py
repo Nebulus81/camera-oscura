@@ -21,19 +21,24 @@ Ogni correzione automatica ha la sua spunta in GeometrySettings. Con tutte
 le correzioni spente (o senza fotogramma trovato) e nessun angolo a mano,
 l'immagine esce identica.
 
+RITAGLIO MANUALE (GeometrySettings.manual_crop): prende il posto di ritaglio
+automatico, raddrizzamento, angolo a mano e margine, che non agiscono; prospettiva e
+curvatura restano, come nella scansione intera del DNG (CanvasPlan).
+
 Coordinate: "continue", cioè il pixel i va da i a i+1 e il suo centro sta in i+0,5.
 """
 
 from __future__ import annotations
 
 import math
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, fields, replace
 
 import cv2
 import numpy as np
 
 from camera_oscura.core import native
 from camera_oscura.core.geometry.detection import FrameDetection
+from camera_oscura.core.geometry.manual_crop import MAX_CROP_ANGLE, ManualCrop
 
 MAX_ANGLE = 45.0  # gradi: raddrizzamento manuale massimo
 MAX_INSET = 0.1  # margine massimo verso l'interno (10% per lato)
@@ -58,6 +63,8 @@ class GeometrySettings:
     flip: bool = False  # Rifletti: specchio orizzontale (scansione dal lato emulsione)
     angle: float = 0.0  # raddrizzamento a mano, gradi; positivo = gira in senso orario
     inset: float = DEFAULT_INSET  # margine tolto dentro il bordo del fotogramma (per lato)
+    # Ritaglio dell'utente; None = quello automatico
+    manual_crop: ManualCrop | None = None
 
     def __post_init__(self) -> None:
         if self.rotation not in (0, 1, 2, 3):
@@ -67,8 +74,16 @@ class GeometrySettings:
         if not 0.0 <= self.inset <= MAX_INSET:
             raise ValueError(f"Il margine va da 0 a {MAX_INSET}: {self.inset}")
 
+    def turned(self, quarter_turns: int) -> GeometrySettings:
+        """Girata come si vede: +1 = un quarto di giro a destra. Rifletti viene DOPO la rotazione,
+        quindi su una foto riflessa lo stesso giro si ottiene con la rotazione opposta."""
+        return replace(self, rotation=(self.rotation + (-quarter_turns if self.flip else quarter_turns)) % 4)
+
     def to_dict(self) -> dict:
-        return asdict(self)
+        data = asdict(self)
+        if self.manual_crop is None:  # le modifiche senza ritaglio manuale si scrivono come prima
+            del data["manual_crop"]
+        return data
 
     @classmethod
     def from_dict(cls, data: dict) -> GeometrySettings:
@@ -77,7 +92,8 @@ class GeometrySettings:
         unknown = set(data) - known
         if unknown:
             raise ValueError(f"Impostazioni di geometria sconosciute: {sorted(unknown)}")
-        return cls(**data)
+        crop = data.get("manual_crop")
+        return cls(**{**data, "manual_crop": None if crop is None else ManualCrop.from_dict(crop)})
 
 
 @dataclass(frozen=True)
@@ -98,6 +114,9 @@ class GeometryPlan:
     # orario). Senza fotogramma: il centro dell'immagine e 0.
     frame_center: tuple[float, float] = (0.0, 0.0)
     frame_angle: float = 0.0
+    # Ritaglio manuale: la parte della scansione intera corretta che diventa
+    # l'immagine; se c'è, i punti vengono da qui.
+    canvas: CanvasPlan | None = None
 
     @property
     def output_size(self) -> tuple[int, int]:
@@ -108,6 +127,8 @@ class GeometryPlan:
 
     def source_points(self, x: np.ndarray, y: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """Da punti dell'immagine finale (prima di rotazione e Rifletti) ai punti della scansione."""
+        if self.canvas is not None:
+            return self.canvas.source_points(x, y)
         x = np.asarray(x, dtype=np.float64)
         y = np.asarray(y, dtype=np.float64)
         frame_w, frame_h = self.frame_size
@@ -157,6 +178,8 @@ def plan_geometry(
     height: int,
 ) -> GeometryPlan:
     """Prepara il piano per un'immagine di width x height pixel (qualunque risoluzione)."""
+    if settings.manual_crop is not None:
+        return _plan_manual(detection, settings, width, height)
     found = detection is not None and detection.found
     use_frame = settings.crop and found
 
@@ -190,15 +213,10 @@ def plan_geometry(
     sample_w, sample_h = inner_w * scale, inner_h * scale
     out_w, out_h = max(1, int(round(sample_w))), max(1, int(round(sample_h)))
 
-    turns = settings.rotation
-    if settings.auto_rotate and found:
-        det_w, det_h = _quad_size(detection.corners_px(width, height))
-        if det_h > det_w * PORTRAIT_RATIO:
-            turns += 1  # fotogramma verticale nella scansione: lo mettiamo in orizzontale
     return GeometryPlan(
         width=out_w,
         height=out_h,
-        quarter_turns=turns % 4,
+        quarter_turns=_quarter_turns(detection, settings, width, height),
         flip=settings.flip,
         homography=_unit_homography(quad),
         frame_size=(frame_w, frame_h),
@@ -208,6 +226,58 @@ def plan_geometry(
         frame_center=(float(quad[:, 0].mean()), float(quad[:, 1].mean())),
         frame_angle=math.radians(quad_angle),
     )
+
+
+def _quarter_turns(detection: FrameDetection | None, settings: GeometrySettings, width: int, height: int) -> int:
+    turns = settings.rotation
+    if settings.auto_rotate and detection is not None and detection.found:
+        det_w, det_h = _quad_size(detection.corners_px(width, height))
+        if det_h > det_w * PORTRAIT_RATIO:
+            turns += 1  # fotogramma verticale nella scansione: lo mettiamo in orizzontale
+    return turns % 4
+
+
+def _plan_manual(detection: FrameDetection | None, settings: GeometrySettings, width: int, height: int
+                 ) -> GeometryPlan:
+    """Il piano con il ritaglio manuale: un rettangolo della scansione intera corretta."""
+    crop = settings.manual_crop.fitted(width, height)
+    angle = math.radians(crop.angle)
+    cx, cy = crop.x * width, crop.y * height
+    if angle == 0.0:  # sui pixel interi: se non c'è altro da correggere è una copia esatta
+        out_w = min(width, max(1, round(crop.width * width)))
+        out_h = min(height, max(1, round(crop.height * height)))
+        cx = min(max(round(cx - out_w / 2), 0), width - out_w) + out_w / 2
+        cy = min(max(round(cy - out_h / 2), 0), height - out_h) + out_h / 2
+    else:  # per difetto: mai un pixel oltre il rettangolo
+        out_w, out_h = max(1, int(crop.width * width)), max(1, int(crop.height * height))
+
+    whole = plan_canvas(detection, settings, width, height)
+    if whole.is_identity:
+        quad = np.array([(0, 0), (width, 0), (width, height), (0, height)], dtype=np.float64)
+        whole = CanvasPlan(width, height, _unit_homography(quad), center=(width / 2, height / 2),
+                           frame_size=(float(width), float(height)))
+    # Il ritaglio è la stessa scansione corretta vista da un altro sistema di assi: basta
+    # spostare e girare il rettangolo del fotogramma, i calcoli (anche in Rust) sono gli stessi.
+    cos, sin = math.cos(angle), math.sin(angle)
+    dx, dy = cx - whole.center[0], cy - whole.center[1]
+    canvas = replace(whole, width=out_w, height=out_h, angle=whole.angle - angle,
+                     center=(out_w / 2 - (cos * dx + sin * dy), out_h / 2 - (-sin * dx + cos * dy)))
+    return GeometryPlan(
+        width=out_w, height=out_h, quarter_turns=_quarter_turns(detection, settings, width, height),
+        flip=settings.flip, homography=canvas.homography, frame_size=canvas.frame_size,
+        sample_size=(float(out_w), float(out_h)), delta=0.0, bows=canvas.bows,
+        frame_center=(cx, cy), frame_angle=angle, canvas=canvas)
+
+
+def automatic_crop(detection: FrameDetection | None, settings: GeometrySettings, width: int, height: int
+                   ) -> ManualCrop:
+    """Il ritaglio automatico come ritaglio manuale: il punto di partenza dell'utente. Senza
+    fotogramma trovato, la scansione intera."""
+    plan = plan_geometry(detection, replace(settings, crop=True, manual_crop=None), width, height)
+    angle = math.degrees(plan.frame_angle + plan.delta)
+    return ManualCrop(plan.frame_center[0] / width, plan.frame_center[1] / height,
+                      plan.sample_size[0] / width, plan.sample_size[1] / height,
+                      min(max(angle, -MAX_CROP_ANGLE), MAX_CROP_ANGLE)).fitted(width, height)
 
 
 def apply_geometry(pixels: np.ndarray, plan: GeometryPlan) -> np.ndarray:
@@ -225,7 +295,10 @@ def apply_geometry(pixels: np.ndarray, plan: GeometryPlan) -> np.ndarray:
             return turn_and_flip(out, plan)
 
     out = np.empty((plan.height, plan.width) + pixels.shape[2:], dtype=pixels.dtype)
-    _remap_strips(pixels, out, plan, cv2.BORDER_CONSTANT)
+    if plan.canvas is not None:  # come la scansione intera del DNG, bordi compresi
+        _remap_strips(pixels, out, plan.canvas, cv2.BORDER_REPLICATE)
+    else:
+        _remap_strips(pixels, out, plan, cv2.BORDER_CONSTANT)
     return turn_and_flip(out, plan)
 
 
@@ -300,11 +373,11 @@ def plan_canvas(
 ) -> CanvasPlan:
     """Il piano della scansione intera corretta (stesse dimensioni: width x height).
 
-    Senza fotogramma, con la spunta del ritaglio tolta (non c'è un fotogramma da
-    correggere) o con prospettiva e curvatura spente, è l'identità: nessun
+    Senza fotogramma, con la spunta del ritaglio tolta e nessun ritaglio manuale (non c'è un
+    fotogramma da correggere) o con prospettiva e curvatura spente, è l'identità: nessun
     ricampionamento, pixel identici alla scansione."""
     found = detection is not None and detection.found
-    if not (settings.crop and found):
+    if not (found and (settings.crop or settings.manual_crop is not None)):
         return CanvasPlan(width, height, None)
     quad = detection.corners_px(width, height)
     bows = tuple(float(b) for b in detection.bows) if settings.curvature else (0.0, 0.0, 0.0, 0.0)

@@ -55,7 +55,8 @@ The interface is in English and Italian, with a dark and a light theme.
 Each roll is shown as strips of six frames, like a contact sheet. Mark the frames you want
 to keep (P) or reject (X), filter them, and see at a glance which frames have a warning
 (for example a frame that was not found on the scan). You can remove frames imported by
-mistake and re-measure the roll at any time.
+mistake and re-measure the roll at any time. If two different films seem to be in the same roll,
+the app tells you and offers to split it into two rolls.
 
 ### From negative to positive
 
@@ -98,6 +99,10 @@ DNG, and how much is **lost**.
 Camera Oscura finds the frame on the scan and proposes crop, straightening, perspective and
 curvature correction; each automatic correction has a check box to turn it off. You can also
 rotate, flip, set a manual angle and the inset from the frame edge.
+
+Or **crop by hand** (R): move, resize and turn the frame on the whole scan, with fixed
+proportions, lines to compose the photo and a ruler to straighten it. You can copy the crop
+to other frames.
 
 In the DNG the crop, straightening, rotation and flip are **settings, not pixels**: the
 whole scan, film borders included, is in the file and you can change the crop in Lightroom.
@@ -178,8 +183,8 @@ fields are not written.
 
 Requirements: a 64-bit PC with **Windows 10 or 11**. No Python or other program is needed.
 
-With both side panels of the Library open the window needs at least about 1246 px of width
-(1320 in Italian). On narrower screens the Library keeps one side panel open at a time
+With both side panels of the Library open the window needs at least about 1290 px of width
+(1364 in Italian). On narrower screens the Library keeps one side panel open at a time
 (opening one closes the other), while Develop keeps both; screens down to 1366 × 768 at 125%
 scale are supported, and the Import, Export and Settings windows scroll.
 
@@ -221,7 +226,7 @@ Each release has a `SHA256SUMS.txt` file and a signature (`.minisig`) for every 
 Get-FileHash .\CameraOscura-<version>-Setup.exe -Algorithm SHA256
 ```
 
-Replace `<version>` with the version you downloaded, for example `0.2.0-beta.2`, here and in
+Replace `<version>` with the version you downloaded, for example `0.2.0-beta.3`, here and in
 the commands below.
 
 The value must be the same as the one written for that file in `SHA256SUMS.txt`.

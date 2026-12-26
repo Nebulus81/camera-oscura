@@ -36,13 +36,15 @@ from camera_oscura.catalog.errors import (
     ERR_UNSUPPORTED_VERSION, CatalogError,
 )
 from camera_oscura.catalog.previews import PreviewCache
+from camera_oscura.catalog.relink import BASE_FILE, FLAT, FRAME, RollFile
 from camera_oscura.catalog.thumbnails import ThumbnailStore
 from camera_oscura.core.export.metadata import frame_metadata_from_dict, metadata_from_dict
 from camera_oscura.core.film_profiles import builtin_profiles
-from camera_oscura.core.geometry import GeometrySettings
+from camera_oscura.core.geometry import GeometrySettings, ManualCrop
+from camera_oscura.core.mixed_rolls import TwoFilms, closest_group, find_two_films
 from camera_oscura.core.render import Settings
 from camera_oscura.core.roll_batch import SCHEMA_VERSION as ROLL_SCHEMA_VERSION
-from camera_oscura.core.roll_batch import ERR_INVALID_JSON, RollSpec, RollSpecError, roll_spec_from_dict
+from camera_oscura.core.roll_batch import ERR_INVALID_JSON, RollSpec, RollSpecError, roll_spec_from_dict, saved_bases
 from camera_oscura.core.settings_io import (
     ERR_INVALID_VALUE as ERR_SETTINGS_INVALID, ERR_UNKNOWN_PROFILE, SettingsError, settings_from_dict,
     settings_to_dict,
@@ -64,6 +66,12 @@ REJECT = "reject"
 # non si toccano: il menu li accorcia con "…".
 ROLL_NAME_MAX = 40
 PICK_STATES = (UNFLAGGED, PICK, REJECT)
+# Nel file del rullino: l'avviso "due pellicole" ignorato dall'utente. Un campo in più,
+# che le versioni di prima saltano: il catalogo resta apribile anche da loro
+IGNORE_TWO_FILMS = "ignore_two_films"
+# Nel file del rullino: sessione -> nome del file -> byte, per riconoscere le scansioni
+# spostate. Facoltativo come il campo qui sopra: i rullini di prima non l'hanno
+SIZES = "sizes"
 
 _SCHEMA = """
 CREATE TABLE rolls (
@@ -165,6 +173,10 @@ class Catalog:
         come il comando del rullino (errori RollSpecError con codice, file compresi)."""
         root = Path(root).absolute()
         spec = roll_spec_from_dict(data, root)
+        data = {**data, SIZES: {name: {} for name in spec.sessions}}
+        for session, path in [*((f.session, f.path) for f in spec.frames),
+                              *((s.name, p) for s in spec.sessions.values() for p in (s.flat, s.base_file) if p)]:
+            data[SIZES][session][path.name] = path.stat().st_size
         with self._db:
             self._db.execute("BEGIN")
             roll_id = self._db.execute("INSERT INTO rolls (name, root, spec) VALUES (?, ?, ?)",
@@ -322,18 +334,8 @@ class Catalog:
         Nome che non è un fotogramma (anche il campo piatto o la base): `not_found`; nessun nome o
         tutti i fotogrammi: `invalid_value` (mai un rullino vuoto: si toglie il rullino). In caso
         d'errore nulla cambia. Scansioni e originali non si toccano mai."""
-        names = list(dict.fromkeys(names))
-        present = {f.name for f in self.frames(roll_id)}  # rullino che non c'è: not_found
-        unknown = [n for n in names if n not in present]
-        if unknown:
-            raise CatalogError(ERR_NOT_FOUND, f"frame {unknown[0]}")
-        if not names or len(names) == len(present):
-            raise CatalogError(ERR_INVALID_VALUE, "frames: none, or all of the roll")
-        spec = self.roll_data(roll_id)
-        for number, item in enumerate(spec["frames"], start=1):
-            # i numeri che si vedono restano quelli (senza etichetta il provino numera per posizione)
-            if not str(item.get("label", "")):
-                item["label"] = str(number)
+        names = self._some_frames(roll_id, names)
+        spec = self._numbered_spec(roll_id)
         spec["frames"] = [item for item in spec["frames"] if Path(str(item["file"])).stem not in names]
         text = self._spec_text(roll_id, spec)  # prima della transazione: la copia è un file
         with self._db:
@@ -342,6 +344,121 @@ class Catalog:
             self._db.executemany("DELETE FROM frames WHERE roll_id = ? AND name = ?",
                                  [(roll_id, n) for n in names])
         self.thumbnails.remove_frames(roll_id, names)
+
+    def _some_frames(self, roll_id: int, names) -> list[str]:
+        """I nomi senza doppioni; errore se uno non è del rullino, se non ce ne sono o se sono tutti."""
+        names = list(dict.fromkeys(names))
+        present = {f.name for f in self.frames(roll_id)}  # rullino che non c'è: not_found
+        unknown = [n for n in names if n not in present]
+        if unknown:
+            raise CatalogError(ERR_NOT_FOUND, f"frame {unknown[0]}")
+        if not names or len(names) == len(present):
+            raise CatalogError(ERR_INVALID_VALUE, "frames: none, or all of the roll")
+        return names
+
+    def _numbered_spec(self, roll_id: int) -> dict:
+        """Il file del rullino con i numeri che si vedono scritti come etichette: togliendo
+        fotogrammi restano quelli (senza etichetta il provino numera per posizione)."""
+        spec = self.roll_data(roll_id)
+        for number, item in enumerate(spec["frames"], start=1):
+            if not str(item.get("label", "")):
+                item["label"] = str(number)
+        return spec
+
+    # ------------------------------------------------------------------ scansioni spostate
+    def roll_files(self, roll_id: int) -> list[RollFile]:
+        """Tutte le scansioni del rullino, campo piatto e scatto di base compresi, e se ci sono ancora."""
+        root, text = self._roll_row(roll_id)
+        spec = json.loads(text)
+        sizes = spec.get(SIZES, {})
+        entries = [(item["session"], FRAME, item["file"]) for item in spec["frames"]]
+        entries += [(name, role, item[role]) for name, item in spec["sessions"].items()
+                    for role in (FLAT, BASE_FILE) if item.get(role) is not None]
+        files = []
+        for session, role, file in entries:
+            path = Path(root) / str(spec["sessions"][session]["folder"]) / str(file)
+            files.append(RollFile(session, role, path, sizes.get(session, {}).get(path.name), path.is_file()))
+        return files
+
+    def relink(self, roll_id: int, places: dict[RollFile, Path]) -> None:
+        """Le scansioni di `places` (voci di `roll_files`) ora sono lì: cambia solo il percorso, che
+        diventa assoluto; scelte, impostazioni, misure e miniature restano. Tutto o niente:
+        voce che non è del rullino `not_found`, nome diverso `invalid_value`, file che non c'è
+        `missing_original`."""
+        known = {(f.session, f.role, f.path) for f in self.roll_files(roll_id)}
+        spec = self.roll_data(roll_id)
+        for file, place in places.items():
+            if (file.session, file.role, file.path) not in known:
+                raise CatalogError(ERR_NOT_FOUND, str(file.path))
+            place, name = Path(place).absolute(), file.path.name
+            if place.name.lower() != name.lower():  # il nome è la chiave del fotogramma
+                raise CatalogError(ERR_INVALID_VALUE, str(place))
+            place = place.with_name(name)  # "img_1.cr3" su Windows è lo stesso file: resta il nome salvato
+            if not place.is_file():
+                raise CatalogError(ERR_MISSING_ORIGINAL, str(place))
+            if file.role == FRAME:
+                self._frame_item(spec, file.path.stem)["file"] = str(place)
+            else:
+                spec["sessions"][file.session][file.role] = str(place)
+            spec.setdefault(SIZES, {}).setdefault(file.session, {})[name] = place.stat().st_size
+        self._db.execute("UPDATE rolls SET spec = ? WHERE id = ?", (self._spec_text(roll_id, spec), roll_id))
+
+    # ------------------------------------------------------------------ due pellicole
+    def two_films(self, roll_id: int) -> TwoFilms | None:
+        """I due gruppi di foto se il rullino sembra contenere due pellicole (dall'ultima misura,
+        sui fotogrammi che ha ora); None anche se l'utente ha ignorato l'avviso."""
+        data = self.roll_data(roll_id)
+        if data.get(IGNORE_TWO_FILMS):
+            return None
+        bases = saved_bases(self.thumbnails.measures(roll_id))
+        sessions = {Path(str(item["file"])).stem: item["session"] for item in data["frames"]}
+        return find_two_films({name: bases.get(name) for name in sessions}, sessions)
+
+    def ignore_two_films(self, roll_id: int) -> None:
+        """L'avviso non si mostra più per questo rullino, nemmeno dopo una rimisura."""
+        spec = self.roll_data(roll_id)
+        spec[IGNORE_TWO_FILMS] = True
+        self._db.execute("UPDATE rolls SET spec = ? WHERE id = ?", (self._spec_text(roll_id, spec), roll_id))
+
+    def split_roll(self, roll_id: int, names) -> int:
+        """Sposta questi fotogrammi in un rullino nuovo, "nome (2)", con tutto ciò che è loro
+        (impostazioni e ritagli, P/X, avvisi visti, rotazione, dati, numero); una transazione.
+        Restituisce il suo id. Errori come `remove_frames`, e nulla cambia.
+
+        Sessioni e campi piatti restano in tutti e due. Lo scatto di pellicola vuota è di UNA delle
+        due pellicole: lo tiene il gruppo con la base più simile, l'altro usa la mediana delle sue
+        foto. Le pose (24 o 36) si tolgono: non dicono più quante foto ci sono. Tutti e due vanno
+        rimisurati: `needs_remeasure` lo ricorda anche dopo una chiusura dell'app."""
+        names = self._some_frames(roll_id, names)
+        first = self._numbered_spec(roll_id)
+        first.pop("exposures", None)
+        second = json.loads(json.dumps(first))
+        moved = [Path(str(item["file"])).stem in names for item in first["frames"]]
+        first["frames"] = [item for item, move in zip(first["frames"], moved) if not move]
+        second["frames"] = [item for item, move in zip(second["frames"], moved) if move]
+        second.pop(IGNORE_TWO_FILMS, None)
+        measures = self.thumbnails.measures(roll_id)
+        bases = saved_bases(measures)
+        for session, item in first["sessions"].items():
+            if item.get("base_file") is None:
+                continue
+            groups = [[bases.get(Path(str(f["file"])).stem) for f in spec["frames"] if f["session"] == session]
+                      for spec in (first, second)]
+            owner = closest_group(_session_base(measures, session), *groups)
+            if owner is not None:
+                (second, first)[owner]["sessions"][session].pop("base_file")
+        text = self._spec_text(roll_id, first)  # prima della transazione: la copia è un file
+        second["schema_version"] = ROLL_SCHEMA_VERSION
+        name, root = self._db.execute("SELECT name, root FROM rolls WHERE id = ?", (roll_id,)).fetchone()
+        with self._db:
+            self._db.execute("BEGIN")
+            new_id = self._db.execute("INSERT INTO rolls (name, root, spec) VALUES (?, ?, ?)",
+                                      (self.unique_name(name) if name else "", root, json.dumps(second))).lastrowid
+            self._db.execute("UPDATE rolls SET spec = ? WHERE id = ?", (text, roll_id))
+            self._db.executemany("UPDATE frames SET roll_id = ? WHERE roll_id = ? AND name = ?",
+                                 [(new_id, roll_id, n) for n in names])
+        self.thumbnails.split_roll(roll_id, new_id, names)
+        return new_id
 
     def rolls(self) -> list[CatalogRoll]:
         rows = self._db.execute("SELECT id, name, root FROM rolls ORDER BY id").fetchall()
@@ -439,6 +556,19 @@ class Catalog:
         return {name: text for name, text in self._db.execute(
             "SELECT name, settings FROM frames WHERE roll_id = ? AND settings IS NOT NULL", (roll_id,))}
 
+    def manual_crops(self, roll_id: int) -> dict[str, ManualCrop]:
+        """I ritagli manuali del rullino, per fotogramma (per gli avvisi di Libreria e striscia).
+        Impostazioni illeggibili: nessun ritaglio, come per l'anteprima."""
+        crops = {}
+        for name, text in self.saved_settings(roll_id).items():
+            try:
+                crop = json.loads(text)["geometry"].get("manual_crop")
+                if crop is not None:
+                    crops[name] = ManualCrop.from_dict(crop)
+            except (ValueError, TypeError, KeyError, AttributeError):
+                continue
+        return crops
+
     def default_settings(self, roll_id: int, name: str) -> Settings:
         """Le impostazioni di partenza del fotogramma (profilo del rullino, o il primo
         incorporato se il rullino ne ha uno sconosciuto; rotazione del file del rullino)."""
@@ -472,3 +602,11 @@ class Catalog:
 def _frame_path(root: Path, data: dict, item: dict) -> Path:
     """Come roll_batch: cartella della sessione (relativa a root, o assoluta) + file."""
     return root / str(data["sessions"][item["session"]]["folder"]) / str(item["file"])
+
+
+def _session_base(measures, session: str):
+    """La base usata per la sessione nelle misure salvate, o None (misure mancanti o rovinate)."""
+    try:
+        return measures["session_bases"][session]["rgb"]
+    except (KeyError, TypeError):
+        return None

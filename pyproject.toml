@@ -7,7 +7,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "camera-oscura"
-version = "0.2.0b2"  # unica fonte; forma mostrata e numeri dei file in src/camera_oscura/version.py
+version = "0.2.0b3"  # unica fonte; forma mostrata e numeri dei file in src/camera_oscura/version.py
 description = "From camera-scanned film negatives to finished photos: a JPEG to share, or a DNG for Lightroom."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -18,7 +18,8 @@ license-files = ["LICENSE", "LICENSE-DESIGN.md", "THIRD_PARTY_NOTICES.md"]
 
 # Librerie che servono all'app per funzionare
 dependencies = [
-    "PySide6>=6.8",     # interfaccia grafica Qt
+    "PySide6>=6.8; sys_platform != 'darwin'",     # interfaccia grafica Qt
+    "PySide6>=6.12.1; sys_platform == 'darwin'",  # su macOS 27 la 6.12.0 non disegna le spunte negli elenchi
     "rawpy>=0.24",      # lettura dei RAW tramite LibRaw
     "numpy>=2.0",       # calcoli sulle immagini
     "tifffile>=2024.1", # scrittura TIFF 16 bit e DNG

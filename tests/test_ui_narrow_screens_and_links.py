@@ -163,7 +163,7 @@ def _narrow(tmp_path, lang: str, width: int = 1093, height: int = 576, script: s
 def test_narrow_screen_window_fits(tmp_path, lang):
     """1366 × 768 al 125%: finestra e dialoghi ci stanno; nella Libreria un pannello laterale
     alla volta (resta il destro), aprendo l'altro il primo si chiude; lo Sviluppo ci sta con
-    tutti e due. Errore voluto: senza la regola la Libreria chiede 1246 (en) / 1320 (it) px."""
+    tutti e due. Errore voluto: senza la regola la Libreria chiede 1290 (en) / 1364 (it) px."""
     result = _narrow(tmp_path, lang)
     room_w, room_h = result["screen"]
     assert result["min_height"] + 40 <= room_h
@@ -338,7 +338,7 @@ def test_stale_thumbnails_after_restart_without_develop(app, tmp_path, errors):
 
 # --------------------------------------------------------------------------- 7. avvisi sul colore della base
 def test_base_colour_warnings_shown_once(app):
-    """Due o più avvisi sul colore della base → UNA riga con i motivi (etichetta vera "Film base",
+    """Due o più avvisi sul colore della base → UN avviso con i motivi (etichetta vera "Film base",
     nessun codice interno); uno solo → il suo testo di sempre; gli altri avvisi restano a parte;
     nessun doppione. ERRORE VOLUTO: codici ripetuti e un codice sconosciuto."""
     from camera_oscura.ui.library.page import BASE_COLOUR_CODES, warning_text, warning_texts
@@ -347,9 +347,9 @@ def test_base_colour_warnings_shown_once(app):
     many = warning_texts(["frame_cut", "auto_uncertain", "too_dark", "not_uniform", "too_dark", "clipped"])
     assert len(many) == 2 and many[0] == warning_text("frame_cut")
     assert "Film base" in many[1] and "estimated" in many[1] and "very dark scan" in many[1]
-    # elenco puntato: un motivo per riga, così si distinguono
-    lines = many[1].split("\n")
-    assert lines[1:] == ["• estimated", "• very dark scan", "• uneven base", "• base overexposed in places"]
+    # i motivi sulla stessa voce: un avviso, un pallino
+    assert many[1].endswith(": estimated, very dark scan, uneven base, base overexposed in places.")
+    assert "\n" not in many[1] and "•" not in many[1]
     assert all("_" not in text for text in many)
     every = warning_texts(list(BASE_COLOUR_CODES) + ["qualcosa_di_nuovo", "qualcosa_di_nuovo"])
     assert len(every) == 2 and every[1] == warning_text("qualcosa_di_nuovo")
@@ -357,7 +357,7 @@ def test_base_colour_warnings_shown_once(app):
 
 
 def test_base_colour_warnings_same_in_library_and_develop(app, window, tmp_path, errors):
-    """Lo stesso fotogramma con tre avvisi della base: nella scheda della Libreria una sola riga
+    """Lo stesso fotogramma con tre avvisi della base: nella scheda della Libreria una sola voce
     della base, e lo Sviluppo conta "1 warning" con lo stesso testo."""
     from camera_oscura.catalog.thumbnails import FrameInfo
     from test_ui_develop import _fake_roll
@@ -371,13 +371,45 @@ def test_base_colour_warnings_same_in_library_and_develop(app, window, tmp_path,
     text = window.library.d_warnings.text()
     assert text.count("Film base") == 1 and "uneven base" in text and "little base visible" in text
     assert "The film base is not even" not in text  # il testo singolo non si ripete
-    assert "<br>• uneven base<br>• little base visible" in text  # un motivo per riga anche qui
+    assert "estimated, uneven base, little base visible." in text and "•" not in text  # uno solo: senza pallino
     develop = window.develop
     window.open_in_develop(roll_id, "A")
     app.processEvents()
     assert develop.chip.text().endswith("1 warning")
     assert develop.chip.toolTip().count("Film base") == 1
-    assert develop.chip.toolTip().endswith(":\n• estimated\n• uneven base\n• little base visible")
+    assert develop.chip.toolTip().endswith(": estimated, uneven base, little base visible.")
+
+
+def test_warnings_are_a_bulleted_list(app, window, tmp_path, errors):
+    """Più avvisi: un pallino ciascuno nella scheda della Libreria, nel suggerimento del rullino,
+    nel suggerimento e nel riquadro dello Sviluppo; i lettori di schermo leggono testo semplice.
+    ERRORE VOLUTO: un testo con caratteri HTML non rompe l'elenco."""
+    from camera_oscura.catalog.thumbnails import FrameInfo, RollInfo
+    from camera_oscura.ui.library.page import bulleted, warning_text
+    from test_ui_develop import _fake_roll
+    assert bulleted([]) == "" and bulleted(["a < b"]) == "a < b"  # uno solo: testo semplice, senza pallino
+    risky = bulleted(["a <b>\nfile & co", "due"])
+    assert risky.count("•") == 2 and "a &lt;b&gt;<br>file &amp; co" in risky
+    roll_id = _fake_roll(window, tmp_path)
+    store = window.catalog.thumbnails
+    store.write_frame(roll_id, "A", FrameInfo(True, True, ("frame_cut", "auto_uncertain", "not_uniform", "too_dark")))
+    store.write_roll(roll_id, RollInfo(2, 1, ("roll_white_single_frame", "flat_too_dark")))
+    window.library.reload_rolls(roll_id)
+    window.library.select_frame(roll_id, "A")
+    app.processEvents()
+    library = window.library
+    assert library.d_warnings.text().count("•") == 2 and "estimated, uneven base, very dark scan." in library.d_warnings.text()
+    tip = library.sum_levels.toolTip()
+    assert tip.count("•") == 2 and warning_text("roll_white_single_frame") in tip
+    assert "<" not in library.sum_levels.accessibleDescription()
+    window.open_in_develop(roll_id, "A")
+    app.processEvents()
+    develop = window.develop
+    assert develop.chip.text().endswith("2 warnings") and develop.chip.toolTip().count("•") == 2
+    assert "<" not in develop.chip.accessibleName() + develop.chip.accessibleDescription()
+    develop.chip.click()
+    assert develop.warnings_popup.text().count("•") == 2
+    develop.close_warnings()
 
 
 @pytest.mark.slow

@@ -225,7 +225,11 @@ class MainWindow(QMainWindow):
         self.library.rollRemoved.connect(self.develop.roll_removed)
         self.library.framesRemoved.connect(self.develop.frames_removed)
         self.develop.removeFramesRequested.connect(lambda roll_id, names: self.remove_frames(names, roll_id))
+        self.library.turnRequested.connect(
+            lambda roll_id, *turn: self.library.turned(self.develop.turn_frames(roll_id, *turn)))
+        self.library.scansRelinked.connect(self.develop.scans_relinked)
         self.library.rollRenamed.connect(lambda _roll: self.develop.reload_rolls())
+        self.library.rollAdded.connect(lambda _roll: self.develop.reload_rolls())
         # Menu "Roll" della testata (in tutti e due i moduli): sceglie il rullino della
         # pagina mostrata e segue quello della Libreria
         self.develop.picker_roll = lambda: self._module().roll_id
@@ -307,12 +311,15 @@ class MainWindow(QMainWindow):
         elif index == LIBRARY and leaving == DEVELOP and self.develop.roll_id is not None:
             self.library.select_frame(*self.develop.current())
             self.library.refresh_frames()  # P/X, rotazioni e miniature cambiati nello Sviluppo
+            self.library.check_scans()
 
     def _show_page(self, index: int) -> None:
         if index != DEVELOP and getattr(self, "_full_preview", None) is not None:
             self.toggle_full_preview()  # F e L valgono solo nello Sviluppo: tornando alla Libreria si esce
         if index != DEVELOP and getattr(self, "lights", None) is not None and self.lights.level:
             self.lights.set_level(0)
+        if index != DEVELOP:
+            self.develop.end_crop(True)
         self.pages.setCurrentIndex(index)
         self.tab_buttons.button(index).setChecked(True)
         for i in (LIBRARY, DEVELOP):  # altezze delle linguette qui, insieme alla pagina
@@ -322,10 +329,18 @@ class MainWindow(QMainWindow):
         self.topbar.update()
         self.actions["library"].setChecked(index == LIBRARY)
         self.actions["develop"].setChecked(index == DEVELOP)
-        for key in ("before_after", "rotate_left", "rotate_right", "zoom", "undo", "redo", "reset", "flip",
-                    "full_preview"):  # solo nello Sviluppo
+        for key in ("before_after", "zoom", "undo", "redo", "reset",
+                    "crop", "copy_crop", "paste_crop", "full_preview"):  # solo nello Sviluppo
 
             self.actions[key].setEnabled(index == DEVELOP and self.catalog is not None)
+
+    def changeEvent(self, event) -> None:
+        """Tornando all'app (es. da Esplora file) la Libreria ricontrolla le scansioni."""
+        super().changeEvent(event)
+        if (event.type() == QEvent.ActivationChange and self.isActiveWindow() and hasattr(self, "develop")
+                and not self._closed  # chiudendo, Windows può ridarle il fuoco: catalogo già chiuso
+                and self.pages.currentIndex() == LIBRARY):
+            self.library.check_scans()
 
     def _place_roll_picker(self) -> None:
         """Il menu "Roll" va nella barra della pagina mostrata (un solo menu, spostato)."""
@@ -363,6 +378,8 @@ class MainWindow(QMainWindow):
 
     def remeasure_roll(self, roll_id: int) -> None:
         """"Re-measure the roll" (Sviluppo, menu File): il lavoro della Libreria (un rullino alla volta)."""
+        self.develop.end_crop(True)
+        self.develop.flush_save()
         self.library.remeasure_roll(roll_id)
 
     # ------------------------------------------------------------------ menu
@@ -420,7 +437,8 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         add(m, "before_after", self.tr("Before / After"), "\\", lambda: self.develop.toggle_before())
         add(m, "view_bar", self.tr("Show View Bar"), "T", self.set_view_bar, True)
-        add(m, "zoom", self.tr("Zoom: Fit / 100%"), "Z", lambda: self.develop.preview.toggle_zoom())
+        add(m, "zoom", self.tr("Zoom: Fit / 100%"), "Z", 
+            lambda: None if self.develop.cropping else self.develop.preview.toggle_zoom())
         # Tab come in Lightroom, ma solo con il focus sull'anteprima o sul provino (altrove Tab
         # resta il tasto per passare da un comando all'altro: serve a chi usa la tastiera)
         add(m, "panels", self.tr("Show / Hide Panels"), None, self.toggle_panels)
@@ -447,9 +465,12 @@ class MainWindow(QMainWindow):
         add(m, "previous", self.tr("Previous Frame"), "Left", lambda: self._module().move(-1))
         add(m, "next", self.tr("Next Frame"), "Right", lambda: self._module().move(1))
         m.addSeparator()
-        add(m, "rotate_left", self.tr("Rotate Left"), "Ctrl+[", lambda: self.develop.rotate(-1))
-        add(m, "rotate_right", self.tr("Rotate Right"), "Ctrl+]", lambda: self.develop.rotate(1))
-        add(m, "flip", self.tr("Flip Horizontal"), None, lambda: self.develop.toggle_flip())
+        add(m, "crop", self.tr("Crop"), "R", lambda: self.develop.toggle_crop())
+        add(m, "copy_crop", self.tr("Copy Crop"), "Ctrl+Shift+C", lambda: self.develop.copy_crop())
+        add(m, "paste_crop", self.tr("Paste Crop"), "Ctrl+Shift+V", lambda: self.develop.paste_selected())
+        add(m, "rotate_left", self.tr("Rotate Left"), "Ctrl+[", lambda: self._module().rotate(-1))
+        add(m, "rotate_right", self.tr("Rotate Right"), "Ctrl+]", lambda: self._module().rotate(1))
+        add(m, "flip", self.tr("Flip Horizontal"), None, lambda: self._module().toggle_flip())
 
         m = bar.addMenu(self.tr("&Window"))
         add(m, "minimize", self.tr("Minimize"), "Ctrl+M", self.showMinimized)
@@ -644,6 +665,7 @@ class MainWindow(QMainWindow):
                 "This roll is being measured. You can export it when the measuring is finished."))
             return
         if module is self.develop:
+            self.develop.end_crop(True)
             self.develop.flush_save()  # le ultime modifiche ai cursori entrano nell'export
             current = self.develop.name
         else:
@@ -1033,6 +1055,9 @@ class MainWindow(QMainWindow):
     def keyPressEvent(self, event) -> None:
         """Esc esce dalle modalità, una alla volta: anteprima a tutto schermo, luci, poi quelle
         dello Sviluppo (il "prima", la tendina, lo zoom)."""
+        if self.develop.cropping and event.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Escape):
+            self.develop.end_crop(event.key() != Qt.Key_Escape)
+            return
         if event.key() == Qt.Key_Escape:
             if self._full_preview is not None:
                 self.toggle_full_preview()

@@ -1,10 +1,12 @@
-"""Una sola Camera Oscura aperta per utente di Windows.
+"""Una sola Camera Oscura aperta per utente.
 
 Due istanze userebbero lo stesso catalogo, le stesse preferenze e le stesse miniature e
 potrebbero rovinarsi i dati a vicenda. Il controllo è un mutex di Windows con nome, creato per
 primo all'avvio dell'interfaccia (ui/__main__.py), prima di Qt, del catalogo e di qualunque file.
 Windows toglie il mutex da solo quando si chiude l'ultimo processo che lo tiene, anche dopo un
 crash o una chiusura dal Task Manager: non resta mai un "già aperta" fasullo.
+Sul Mac (e su Linux) lo stesso compito lo fa il blocco `flock` su un file accanto al catalogo: anche
+quello lo toglie il sistema con il processo; il file vuoto che resta non blocca nulla.
 
 Vale solo per l'interfaccia: il comando del rullino (`python -m camera_oscura.cli`) e i test
 che creano le finestre direttamente non passano da qui. Solo libreria standard nella strada
@@ -18,7 +20,7 @@ import hashlib
 import os
 import sys
 
-from camera_oscura.ui.crash import note
+from camera_oscura.ui.crash import log_path, mac_alert, note
 
 # "off" = nessun controllo (strumenti che lanciano l'app); un altro valore = nome del mutex (test)
 ENV = "CAMERA_OSCURA_INSTANCE"
@@ -36,7 +38,7 @@ def QT_TRANSLATE_NOOP(context: str, text: str) -> str:  # noqa: N802
 CONTEXT = "SingleInstance"
 ALREADY_OPEN = QT_TRANSLATE_NOOP("SingleInstance", "Camera Oscura is already open in another window.")
 
-_held: list[int] = []  # maniglie dei mutex, tenute aperte per tutta la vita dell'app
+_held: list[int] = []  # maniglie dei mutex (o file bloccati), tenute aperte per tutta la vita dell'app
 
 
 def mutex_name(user: str | None = None) -> str:
@@ -58,7 +60,28 @@ def _create(name: str) -> tuple[int | None, int]:
     return handle, ctypes.get_last_error()
 
 
+def _lock_file(name: str) -> int | None:
+    """Fuori da Windows: il file bloccato, None se lo tiene un'altra copia. Il blocco vale per il file
+    aperto e i processi lanciati dall'app non lo ereditano (Python apre i file così)."""
+    import fcntl
+    folder = log_path().parent  # la cartella del catalogo: il blocco protegge quello
+    folder.mkdir(parents=True, exist_ok=True)
+    file = os.open(folder / f"{name}.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        os.close(file)
+        return None
+    except OSError:
+        os.close(file)
+        raise
+    return file
+
+
 def _close(handle: int) -> None:
+    if sys.platform != "win32":
+        os.close(handle)
+        return
     ctypes.WinDLL("kernel32").CloseHandle(ctypes.c_void_p(handle))
 
 
@@ -67,10 +90,16 @@ def acquire() -> bool:
     riuscito: in quel caso una riga in error.log, l'utente non resta mai bloccato).
     False = un'altra Camera Oscura di questo utente è già aperta."""
     setting = os.environ.get(ENV, "")
-    if sys.platform != "win32" or setting.lower() == "off":
+    if setting.lower() == "off":
         return True
-    name = setting or mutex_name()
     try:
+        if sys.platform != "win32":
+            file = _lock_file(setting or "instance")
+            if file is None:
+                return False
+            _held.append(file)
+            return True
+        name = setting or mutex_name()
         handle, error = _create(name)
         # accesso negato = il mutex c'è ma l'ha creato una copia con più diritti (es. avviata
         # come amministratore): è comunque un'istanza aperta
@@ -92,7 +121,7 @@ def acquire() -> bool:
 
 
 def release() -> None:
-    """Lascia i mutex (prima di "Riavvia ora": la nuova copia parte mentre questa chiude)."""
+    """Lascia i mutex o il file (prima di "Riavvia ora": la nuova copia parte mentre questa chiude)."""
     while _held:
         _close(_held.pop())
 
@@ -115,11 +144,14 @@ def message(language: str | None = None) -> str:
 
 
 def tell_already_open() -> None:
-    """Finestra di messaggio di Windows con OK (Qt non c'è ancora), poi la finestra della prima
-    istanza in primo piano. Senza schermo (test) il testo va su stderr."""
+    """Finestra di messaggio del sistema con OK (Qt non c'è ancora), poi la finestra della prima
+    istanza in primo piano (solo Windows). Senza schermo (test) il testo va su stderr."""
     text = message()
-    if sys.platform != "win32" or os.environ.get("QT_QPA_PLATFORM") == "offscreen":
+    if sys.platform not in ("win32", "darwin") or os.environ.get("QT_QPA_PLATFORM") == "offscreen":
         print(text, file=sys.stderr)
+        return
+    if sys.platform == "darwin":
+        mac_alert("Camera Oscura", text)
         return
     MB_ICONINFORMATION, MB_SETFOREGROUND = 0x40, 0x10000
     ctypes.windll.user32.MessageBoxW(None, text, "Camera Oscura", MB_ICONINFORMATION | MB_SETFOREGROUND)

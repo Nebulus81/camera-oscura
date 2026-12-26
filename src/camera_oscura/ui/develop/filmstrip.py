@@ -4,7 +4,7 @@ celle del provino della Libreria (fori, segni a matita, "!"), più piccole e su 
 from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtWidgets import QAbstractItemView, QListView, QListWidget
+from PySide6.QtWidgets import QAbstractItemView, QListView, QListWidget, QWidget
 
 from camera_oscura.ui.library.contact_sheet import MIN_WIDTH, ContactSheetDelegate, paint_wax
 
@@ -36,6 +36,57 @@ class Filmstrip(QListWidget):
         hint = self.strip_delegate.sizeHint(None, None)
         self.setFixedHeight(hint.height() + self.horizontalScrollBar().sizeHint().height() + 4 + 2 * STRIP_PAD)
         self.setAccessibleName(self.tr("Filmstrip"))
+        self.picked = False  # l'ultima scelta è stata fatta ritagliando: non ha seguito la foto mostrata
+        self._swallow = False  # pulsante premuto per scegliere: movimento e rilascio non arrivano a Qt
+        self.pick_for(None)
+
+    def pick_for(self, keeper: QWidget | None) -> None:
+        """Mentre si ritaglia (`keeper` = il ritaglio, che si riprende la tastiera) Ctrl+clic e
+        Maiusc+clic scelgono i fotogrammi e basta: in Qt cambierebbero anche il corrente, cioè la foto."""
+        self._keeper = keeper
+        self._anchor, self._kept = self.currentRow(), self._selected_rows()
+
+    def _selected_rows(self) -> set[int]:
+        return {row for row in range(self.count()) if self.item(row).isSelected()}
+
+    def mousePressEvent(self, event) -> None:
+        if not self._picks(event):
+            super().mousePressEvent(event)
+
+    def mouseDoubleClickEvent(self, event) -> None:
+        if not self._picks(event):  # ritagliando, due clic veloci sono due scelte
+            super().mouseDoubleClickEvent(event)
+
+    def _picks(self, event) -> bool:
+        """Il pulsante premuto sceglie e basta (True), o ci pensa Qt."""
+        self._swallow = (self._keeper is not None and event.button() == Qt.LeftButton
+                         and bool(event.modifiers() & (Qt.ControlModifier | Qt.ShiftModifier)))
+        self.picked = self._swallow
+        if self._swallow:
+            item = self.itemAt(event.position().toPoint())
+            if item is not None:
+                self._pick(self.row(item), bool(event.modifiers() & Qt.ShiftModifier))
+            self._keeper.setFocus(Qt.MouseFocusReason)
+        return self._swallow
+
+    def mouseMoveEvent(self, event) -> None:
+        if not self._swallow:
+            super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event) -> None:
+        if not self._swallow:
+            super().mouseReleaseEvent(event)
+        self._swallow = False
+
+    def _pick(self, row: int, to_here: bool) -> None:
+        """Ctrl: aggiunge o toglie. Maiusc: aggiunge da dove si è scelto l'ultima volta fin qui."""
+        if not to_here:
+            self.item(row).setSelected(not self.item(row).isSelected())
+            self._anchor, self._kept = row, self._selected_rows()
+            return
+        between = range(min(self._anchor, row), max(self._anchor, row) + 1)
+        for r in range(self.count()):
+            self.item(r).setSelected((r in between or r in self._kept) and not self.item(r).isHidden())
 
     def set_colors(self, colors: dict[str, str]) -> None:
         self.strip_delegate.colors = colors

@@ -18,6 +18,8 @@ Regole:
 - `schema_version` è obbligatoria; una versione più recente di quella che conosciamo si
   rifiuta (nessuna migrazione in v0.1). Anche `film_profile` è obbligatorio; gli altri
   campi mancanti prendono il valore di partenza.
+- Versione 2: `geometry.manual_crop`, il ritaglio manuale. Senza, si scrive ancora
+  la versione 1: le modifiche restano leggibili anche dalle versioni precedenti dell'app.
 - Un campo sconosciuto si rifiuta (`unknown_field`): un file scritto da un'app più
   recente o modificato a mano non deve perdere dati in silenzio.
 - I cursori si scrivono tutti, anche al default (come nell'XMP del DNG): un cambio dei
@@ -39,7 +41,7 @@ from camera_oscura.core.geometry import GeometrySettings
 from camera_oscura.core.render import Settings
 from camera_oscura.core.rendering_profiles import builtin_rendering_profiles, default_rendering_profile
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 # Codici di errore (l'interfaccia li traduce)
 ERR_MISSING_FIELD = "missing_field"
@@ -61,7 +63,7 @@ def settings_to_dict(settings: Settings) -> dict:
     """Le impostazioni come dizionario pronto per json.dumps."""
     profile = settings.rendering_profile
     return {
-        "schema_version": SCHEMA_VERSION,
+        "schema_version": 1 if settings.geometry.manual_crop is None else SCHEMA_VERSION,
         "film_profile": settings.profile.id,
         "rendering_profile": None if profile is None else profile.id,
         "adjustments": adjustments.check(settings.adjustments),
@@ -129,6 +131,8 @@ def _geometry(values) -> GeometrySettings:
     if unknown:
         raise SettingsError(ERR_UNKNOWN_FIELD, "geometry: " + ", ".join(unknown))
     for key, value in values.items():
+        if key == "manual_crop":  # lo controlla ManualCrop.from_dict
+            continue
         kind = types[key]
         if kind == "bool":
             ok = isinstance(value, bool)
@@ -140,7 +144,7 @@ def _geometry(values) -> GeometrySettings:
             raise SettingsError(ERR_INVALID_VALUE, f"geometry.{key}")
     try:
         return GeometrySettings.from_dict(values)
-    except ValueError as error:  # rotazione, angolo o margine fuori intervallo
+    except ValueError as error:  # rotazione, angolo, margine o ritaglio manuale non validi
         raise SettingsError(ERR_INVALID_VALUE, f"geometry: {error}") from error
 
 

@@ -6,7 +6,7 @@ listed below, each under its own license. Their full license texts are in the
 `licenses` folder inside the program folder (`_internal\licenses`); in this
 repository they come from `packaging/licenses` and from the packages themselves.
 
-Nothing in this list is modified by Camera Oscura. Versions are those of release 0.2.0-beta.2.
+Nothing in this list is modified by Camera Oscura. Versions are those of release 0.2.0-beta.3.
 
 | Component | Version | License | Source |
 |---|---|---|---|

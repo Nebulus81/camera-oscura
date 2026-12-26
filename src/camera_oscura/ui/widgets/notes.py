@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QWidget
 
 
 def warning_box(text: str, on_ok) -> QFrame:
-    """Il riquadro dell'avviso; `box.ok` è il pulsante OK (chiama `on_ok`)."""
+    """Il riquadro dell'avviso; `box.ok` è il pulsante OK (chiama `on_ok`), `box.text` la scritta."""
     box = QFrame()
     box.setObjectName("warnBox")
     box.setAccessibleName(text)
@@ -21,7 +21,7 @@ def warning_box(text: str, on_ok) -> QFrame:
     mark.setFixedSize(20, 20)
     mark.setAlignment(Qt.AlignCenter)
     row.addWidget(mark, 0, Qt.AlignTop)
-    label = QLabel(text)
+    label = box.text = QLabel(text)
     label.setObjectName("warnText")
     label.setWordWrap(True)
     row.addWidget(label, 1)

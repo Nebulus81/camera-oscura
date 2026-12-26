@@ -409,7 +409,8 @@ def test_native_crash_leaves_a_trace_in_error_log(tmp_path):
     code = ("import faulthandler, runpy, camera_oscura.ui.app as a\n"
             "a.main = lambda: faulthandler._sigsegv()\n"
             "runpy.run_module('camera_oscura.ui', run_name='__main__')\n")
-    env = dict(os.environ, APPDATA=str(tmp_path), QT_QPA_PLATFORM="offscreen")
+    # il controllo della copia unica spento: con l'app aperta sul PC il processo usciva prima del crash
+    env = dict(os.environ, APPDATA=str(tmp_path), QT_QPA_PLATFORM="offscreen", CAMERA_OSCURA_INSTANCE="off")
     done = subprocess.run([sys.executable, "-X", "faulthandler=0", "-c", code], env=env,
                           capture_output=True, timeout=120)
     assert done.returncode != 0  # il processo è caduto davvero

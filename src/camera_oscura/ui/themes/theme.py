@@ -224,6 +224,7 @@ QToolButton#iconButton, QToolButton#collapseButton { background: $raised; border
 QToolButton#collapseButton { border-radius: 6px; }
 QToolButton#iconButton:hover, QToolButton#collapseButton:hover { background: $hover_bg; border-color: $hover_bg; }
 QToolButton#iconButton:pressed, QToolButton#collapseButton:pressed { background: $line2; }
+QToolButton#iconButton:checked { background: $accent; border-color: $accent; }  /* acceso: pieno come i filtri */
 QToolButton#iconButton::menu-indicator { image: none; width: 0; }
 QToolButton#iconButton:disabled { background: transparent; border-color: $line2; }
 QToolButton#previewArrow { background: transparent; border: none; color: $text2; font-size: 26px; }
@@ -301,6 +302,10 @@ QToolButton#seenBadge[kbd="true"] { border: 2px solid $accent; }
 QSplitter#librarySplitter::handle { background: $line; }
 QSplitter#librarySplitter::handle:hover { background: $accent; }
 QCheckBox { color: $text; font-size: 12px; }
+QCheckBox:disabled, QLineEdit#sliderValue:disabled { color: $text3; }
+/* Spunta che qui non agisce (es. Auto crop con il ritaglio a mano): casella vuota e grigia */
+QCheckBox[inactive="true"]::indicator { image: none; border: 1px solid $text3; border-radius: 2px;
+                                        background: transparent; width: 12px; height: 12px; }
 QProgressBar#jobProgress { background: $raised; border: none; border-radius: 3px; }
 QProgressBar#jobProgress::chunk { background: $accent; border-radius: 3px; }
 #plate QProgressBar#jobProgress { background: $line2; }  /* sul fondo del riquadro (raised) */
@@ -370,7 +375,7 @@ QToolButton#linkButton, QToolButton#toolButton { color: $text; background: $rais
 QToolButton#linkButton:hover, QToolButton#toolButton:hover { background: $hover_bg; color: $hover_ink;
                                                              border-color: $hover_bg; }
 QToolButton#linkButton:disabled, QToolButton#toolButton:disabled { color: $text3; border: 2px solid $line2; }
-QToolButton#toolButton:checked { background: $accent; color: $accent_ink; font-weight: 600; }
+QToolButton#toolButton:checked, QPushButton#cropButton:checked { background: $accent; color: $accent_ink; font-weight: 600; }
 /* Valore del cursore, scrivibile: sembra un'etichetta, il bordo compare al passaggio */
 QLineEdit#sliderValue { font-family: "$font_mono"; font-size: 12px; color: $text; background: transparent;
                         border: 2px solid transparent; border-radius: 4px; padding: 0 3px; min-height: 0; }
@@ -480,7 +485,7 @@ QPushButton[kbd="true"], QToolButton#tab[kbd="true"], QToolButton#compareButton[
 QToolButton#tab[kbd="true"]:checked { border-top: 4px solid $accent; }
 QPushButton[kbd="true"]:default, QPushButton#accentButton[kbd="true"],
 QToolButton#compareButton[kbd="true"]:checked, QToolButton#toolButton[kbd="true"]:checked,
-QToolButton#segment[kbd="true"]:checked { border: 2px solid $accent_ink; }
+QToolButton#segment[kbd="true"]:checked, QToolButton#iconButton[kbd="true"]:checked { border: 2px solid $accent_ink; }
 QSlider[kbd="true"] { border: 1px solid $accent; border-radius: 4px; }
 QListWidget#rollList[kbd="true"] { border: 1px solid $accent; }
 QListWidget#contactSheet[kbd="true"] { border: 1px solid $edge; }
@@ -596,13 +601,15 @@ def _soft(accent: str, base: str, amount: float = 0.14) -> str:
     return QColor(*mix).name()
 
 
-def svg_icon(name: str, color: str, size: int = 16) -> QIcon:
-    """Un'icona di resources/icons/ ridisegnata nel colore dato (anche per schermi ad alta densità)."""
+def svg_icon(name: str, color: str, size: int | tuple[int, int] = 16) -> QIcon:
+    """Un'icona di resources/icons/ ridisegnata nel colore dato (anche per schermi ad alta densità);
+    `size` = lato, o (larghezza, altezza)."""
+    width, height = size if isinstance(size, tuple) else (size, size)
     svg = icon_path(name).read_text(encoding="utf-8").replace("currentColor", color)
     renderer = QSvgRenderer(QByteArray(svg.encode("utf-8")))
     icon = QIcon()
     for scale in (1, 2):
-        pixmap = QPixmap(size * scale, size * scale)
+        pixmap = QPixmap(width * scale, height * scale)
         pixmap.fill(Qt.transparent)
         painter = QPainter(pixmap)
         renderer.render(painter)

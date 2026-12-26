@@ -265,6 +265,7 @@ ENABLED = {"settings", "quit", "library", "develop", "theme_camera_oscura",
            "export",
            "remove_frames", "remeasure",
            "panels", "lights_out",  # Tab (sull'anteprima o sul provino) e L
+           "rotate_left", "rotate_right", "flip",  # anche nella Libreria
            "view_bar",  # T mostra / nasconde il pannellino della vista
            "shortcuts"}  # Aiuto › Scorciatoie apre la pagina delle Impostazioni
 

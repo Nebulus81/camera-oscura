@@ -15,8 +15,9 @@ import pytest
 
 from camera_oscura.catalog import catalog as cat
 from camera_oscura.catalog import previews as pv
+from camera_oscura.catalog.thumbnails import RollInfo
 from camera_oscura.core.film_profiles import builtin_profiles
-from camera_oscura.core.geometry import GeometrySettings
+from camera_oscura.core.geometry import GeometrySettings, ManualCrop
 from camera_oscura.core.render import Settings
 from camera_oscura.core.roll_batch import RollSpecError
 from camera_oscura.core.settings_io import SettingsError
@@ -592,3 +593,150 @@ def test_remove_frames_with_a_locked_thumbnail(catalog, tmp_path, monkeypatch):
     catalog.remove_frames(roll_id, ["B"])
     assert [f.name for f in catalog.frames(roll_id)] == ["A", "C"]
     assert catalog.thumbnails.stale(roll_id) == {"A", "C"}
+
+
+# --------------------------------------------------------------------------- due pellicole
+FILM_1, FILM_2 = [0.6, 0.7, 0.3], [0.9, 0.7, 0.2]
+
+
+def _mixed_roll(catalog, tmp_path, base_file=None, names="ABCDE", second="BD", measures=True) -> tuple[int, Path]:
+    """Cinque fotogrammi: B e D di un'altra pellicola. File del rullino della versione 1."""
+    root = tmp_path / "misto"
+    (root / "s1").mkdir(parents=True)
+    for name in (*names, "FLAT", "EMPTY"):
+        (root / "s1" / f"{name}.CR3").write_bytes(name.encode() * 100)
+    data = {"schema_version": 1, "film_profile": "kodak-gold-200", "exposures": 36,
+            "sessions": {"s1": {"folder": "s1", "flat": "FLAT.CR3"}},
+            "frames": [{"session": "s1", "file": f"{n}.CR3"} for n in names], "metadata": {"iso": 200}}
+    if base_file:
+        data["sessions"]["s1"]["base_file"] = "EMPTY.CR3"
+    roll_id = catalog.add_roll(data, root, "Venezia")
+    _thumb_files(catalog, roll_id, names)
+    if measures:
+        catalog.thumbnails.write_measures(roll_id, {
+            "measures_version": 2, "session_bases": {"s1": {"rgb": base_file or FILM_1}},
+            "frames": {n: {"base": FILM_2 if n in second else FILM_1} for n in names}})
+        catalog.thumbnails.write_roll(roll_id, RollInfo(len(names), len(names), ()))
+    return roll_id, root
+
+
+def test_two_films_found_and_ignored_for_good(catalog, tmp_path):
+    roll_id, _root = _mixed_roll(catalog, tmp_path)
+    films = catalog.two_films(roll_id)
+    assert (films.first, films.second) == (("A", "C", "E"), ("B", "D"))
+    catalog.ignore_two_films(roll_id)
+    assert catalog.two_films(roll_id) is None
+    catalog.roll_spec(roll_id)  # il campo in più non rovina il file del rullino
+    catalog.set_film_profile(roll_id, "generic-c41")
+    with cat.Catalog(catalog.path) as again:  # resta dopo un riavvio
+        assert again.two_films(roll_id) is None
+
+
+def test_two_films_follow_the_frames_of_the_roll(catalog, tmp_path):
+    roll_id, _root = _mixed_roll(catalog, tmp_path)
+    catalog.remove_frames(roll_id, ["B"])  # di quella pellicola resta una foto sola
+    assert catalog.two_films(roll_id) is None
+
+
+def test_no_two_films_without_the_new_measures(catalog, tmp_path):
+    """ERRORE VOLUTO: rullino mai misurato, o misurato prima della 0.2.0-beta.3: nessun avviso, nessun crash."""
+    roll_id, _root = _mixed_roll(catalog, tmp_path, measures=False)
+    assert catalog.two_films(roll_id) is None  # measures.json = {"m": 1}
+    (catalog.thumbnails.image_path(roll_id, "x").parent / "measures.json").unlink()
+    assert catalog.two_films(roll_id) is None
+
+
+def test_split_roll_keeps_everything_of_each_frame(catalog, tmp_path):
+    roll_id, root = _mixed_roll(catalog, tmp_path)
+    before = _hashes(root)
+    start = catalog.frame_settings(roll_id, "B")
+    crop = ManualCrop(0.5, 0.5, 0.4, 0.3, 2.0)
+    for name in "BC":
+        catalog.set_frame_settings(roll_id, name, Settings(
+            start.profile, adjustments={"exposure": 0.5}, geometry=GeometrySettings(rotation=3, manual_crop=crop)))
+        catalog.set_pick(roll_id, name, cat.PICK)
+        catalog.acknowledge(roll_id, name, ["frame_cut"])
+        catalog.set_frame_metadata(roll_id, name, {"f_number": 8})
+    catalog.thumbnails.set_stale(roll_id, {"B", "C"})
+
+    new_id = catalog.split_roll(roll_id, ["D", "B"])
+
+    assert [r.name for r in catalog.rolls()] == ["Venezia", "Venezia (2)"]
+    for roll, names, labels, edited in ((roll_id, "ACE", "135", "C"), (new_id, "BD", "24", "B")):
+        frames = catalog.frames(roll)
+        assert "".join(f.name for f in frames) == names and all(f.exists for f in frames)
+        assert "".join(f.label for f in frames) == labels  # i numeri che si vedevano
+        settings = catalog.frame_settings(roll, edited)
+        assert settings.adjustments["exposure"] == 0.5 and settings.geometry.manual_crop == crop
+        assert settings.geometry.rotation == 3
+        assert catalog.frame_metadata(roll, edited) == {"f_number": 8}
+        assert {f.name for f in frames if f.pick == cat.PICK and f.acknowledged == {"frame_cut"}} == {edited}
+        spec = catalog.roll_spec(roll)
+        assert spec.sessions["s1"].flat == root / "s1" / "FLAT.CR3" and spec.metadata.iso == 200
+        assert "exposures" not in catalog.roll_data(roll)
+        folder = catalog.thumbnails.image_path(roll, "x").parent
+        assert "".join(sorted(p.stem for p in folder.glob("*.jpg"))) == names
+        assert catalog.thumbnails.stale(roll) == {edited}
+        assert catalog.thumbnails.measures(roll) is not None and catalog.thumbnails.needs_remeasure(roll)
+        assert catalog.two_films(roll) is None
+    assert _hashes(root) == before
+    assert (catalog.backups / f"roll_{roll_id}_v1.json").exists()  # il file del rullino di prima
+
+
+@pytest.mark.parametrize("base, owner", [(FILM_1, 0), (FILM_2, 1)])
+def test_split_roll_gives_the_base_shot_to_its_film(catalog, tmp_path, base, owner):
+    """Lo scatto di pellicola vuota vale per una pellicola sola."""
+    roll_id, root = _mixed_roll(catalog, tmp_path, base_file=base)
+    rolls = (roll_id, catalog.split_roll(roll_id, ["B", "D"]))
+    shots = [catalog.roll_spec(r).sessions["s1"].base_file for r in rolls]
+    assert shots[owner] == root / "s1" / "EMPTY.CR3" and shots[1 - owner] is None
+
+
+@pytest.mark.parametrize("names, code", [(["B", "Z"], "not_found"), ([], "invalid_value"), (list("ABCDE"), "invalid_value")])
+def test_split_roll_errors_change_nothing(catalog, tmp_path, names, code):
+    """ERRORE VOLUTO: gruppo vuoto, tutto il rullino, fotogramma sconosciuto."""
+    roll_id, _root = _mixed_roll(catalog, tmp_path)
+    folder = catalog.thumbnails.image_path(roll_id, "x").parent
+    before = catalog._roll_row(roll_id), _hashes(folder), catalog._db.execute("SELECT * FROM frames").fetchall()
+    with pytest.raises(cat.CatalogError) as error:
+        catalog.split_roll(roll_id, names)
+    assert error.value.code == code and len(catalog.rolls()) == 1
+    assert (catalog._roll_row(roll_id), _hashes(folder),
+            catalog._db.execute("SELECT * FROM frames").fetchall()) == before
+
+
+def test_split_roll_is_all_or_nothing(catalog, tmp_path):
+    """ERRORE VOLUTO: il database si ferma a metà: nessun rullino nuovo, nessuna foto persa."""
+    roll_id, _root = _mixed_roll(catalog, tmp_path)
+    before = catalog._roll_row(roll_id)
+    catalog._db.execute("CREATE TRIGGER stop BEFORE UPDATE OF roll_id ON frames WHEN OLD.name = 'D' "
+                        "BEGIN SELECT RAISE(ABORT, 'disco pieno'); END")
+    with pytest.raises(sqlite3.Error):
+        catalog.split_roll(roll_id, ["B", "D"])
+    assert catalog._roll_row(roll_id) == before and len(catalog.rolls()) == 1
+    assert "".join(f.name for f in catalog.frames(roll_id)) == "ABCDE"
+
+
+def test_split_roll_with_a_locked_thumbnail(catalog, tmp_path, monkeypatch):
+    """ERRORE VOLUTO: una miniatura bloccata non ferma la divisione; si rifà con la rimisura."""
+    roll_id, _root = _mixed_roll(catalog, tmp_path)
+    monkeypatch.setattr("camera_oscura.catalog.thumbnails.WRITE_RETRY_SECONDS", 0)
+    real = Path.replace
+
+    def locked(self, target):
+        if self.name == "B.jpg":
+            raise PermissionError("in uso")
+        return real(self, target)
+
+    monkeypatch.setattr(Path, "replace", locked)
+    new_id = catalog.split_roll(roll_id, ["B", "D"])
+    assert "".join(f.name for f in catalog.frames(new_id)) == "BD"
+    assert catalog.thumbnails.image_path(new_id, "D").exists()
+    assert catalog.thumbnails.needs_remeasure(new_id) and catalog.thumbnails.needs_remeasure(roll_id)
+
+
+def test_split_roll_without_a_name(catalog, tmp_path):
+    roll_id, _root = _mixed_roll(catalog, tmp_path)
+    catalog._db.execute("UPDATE rolls SET name = ''")
+    catalog.split_roll(roll_id, ["B"])
+    assert [r.name for r in catalog.rolls()] == ["", ""]  # "Untitled roll", non " (2)"

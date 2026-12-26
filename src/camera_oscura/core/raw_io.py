@@ -66,6 +66,18 @@ def read_info(path: str | Path) -> RawInfo:
         return _info_from_raw(raw)
 
 
+def scan_size(path: str | Path) -> tuple[int, int] | None:
+    """Larghezza e altezza dell'immagine che darà `load_linear`, senza leggere i pixel (pochi
+    millesimi di secondo). None = file mancante o che non si apre."""
+    try:
+        with rawpy.imread(str(path)) as raw:
+            sizes = raw.sizes
+    except (OSError, rawpy.LibRawError):
+        return None
+    # flip 5 e 6: LibRaw gira l'immagine di un quarto di giro durante lo sviluppo
+    return (sizes.height, sizes.width) if sizes.flip in (5, 6) else (sizes.width, sizes.height)
+
+
 def load_linear(path: str | Path, half_size: bool = False) -> LinearImage:
     """Apre un file RAW e restituisce l'immagine lineare.
 

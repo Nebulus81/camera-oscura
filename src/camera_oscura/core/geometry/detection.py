@@ -107,6 +107,10 @@ MIN_REAL_BAND = 0.02
 # dal 3:2 il taglio è anomalo. I fotogrammi di fine striscia tagliati allo sviluppo
 # stanno a 1,47-1,48: li riconosce la luce diretta oltre il bordo.
 CUT_ASPECT_TOLERANCE = 0.04
+# Un 6x6 non si confronta con il 3:2: vale la più vicina delle due proporzioni.
+SQUARE_ASPECT = 1.0
+# Pellicola che finisce su almeno 3 lati: è tenuta per i bordi, non tagliata a fine striscia.
+FILM_HELD_BY_EDGES_SIDES = 3
 # Pellicola vuota: se dentro il "fotogramma" trovato almeno il 75% dei pixel
 # sta al livello della base (±0,15 stop), non c'è nessuna foto. Sulle scansioni di prova la
 # coda d'inizio rullino (solo base) arriva al 91%; i fotogrammi veri al massimo
@@ -130,6 +134,9 @@ WARN_FIXED_MARGIN = "frame_fixed_margin"
 WARN_CROP_REJECTED = "frame_crop_rejected"
 # Ritaglio trovato dal secondo tentativo (interruttore second_attempt nei dati, acceso): da controllare.
 WARN_SECOND_ATTEMPT = "frame_second_attempt"
+# Tutti gli avvisi sul ritaglio automatico: con un ritaglio manuale non servono
+CROP_WARNINGS = (WARN_NOT_FOUND, WARN_CUT, WARN_EDGE_UNCERTAIN, WARN_EDGES_NOT_VISIBLE, WARN_FIXED_MARGIN,
+                 WARN_CROP_REJECTED, WARN_SECOND_ATTEMPT)
 
 # Scansioni circa 1:1: la pellicola riempie il sensore se nella cornice esterna
 # dell'immagine (FILL_RING del lato lungo) OGNI lato ha almeno FILL_MIN_FILM di pixel di
@@ -253,7 +260,7 @@ class FrameDetection:
     # Lati tagliati dove la pellicola finisce dentro la finestra del supporto: subito
     # oltre il bordo passa la luce diretta (fine striscia tagliata allo sviluppo).
     film_end_sides: tuple[str, ...] = ()
-    # Distanza delle proporzioni da quelle attese (None = proporzioni non controllate).
+    # Distanza delle proporzioni da quelle attese o dal quadrato, la minore (None = proporzioni non controllate).
     aspect_error: float | None = None
     # La pellicola riempie il sensore (scansioni circa 1:1): bordi e fori non si vedono.
     # Senza strisce di base visibili il fotogramma è l'immagine meno il margine fisso
@@ -277,10 +284,11 @@ class FrameDetection:
         Un supporto con la finestra copre sempre un po' i bordi del
         fotogramma: è normale e non merita un avviso. È anomalo se la pellicola
         finisce dentro la finestra, o se il fotogramma ha perso abbastanza da avere
-        proporzioni diverse da quelle attese. Senza controllo delle proporzioni
-        ogni lato tagliato è segnalato, per prudenza.
+        proporzioni diverse da quelle attese. Se la pellicola finisce su 3 o 4 lati
+        è tenuta per i bordi e si vede tutta: normale. Senza controllo delle
+        proporzioni ogni lato tagliato è segnalato, per prudenza.
         """
-        if not self.cut_sides:
+        if not self.cut_sides or len(self.film_end_sides) >= FILM_HELD_BY_EDGES_SIDES:
             return False
         if self.film_end_sides or self.aspect_error is None:
             return True
@@ -401,7 +409,8 @@ def detect_frame(
         cut_sides=cut_sides,
         uncertain_sides=uncertain,
         film_end_sides=film_end,
-        aspect_error=None if expected_aspect is None else _aspect_error(found, expected_aspect),
+        aspect_error=None if expected_aspect is None else min(_aspect_error(found, expected_aspect),
+                                                             _aspect_error(found, SQUARE_ASPECT)),
         second_attempt=second_attempt,
     )
 
