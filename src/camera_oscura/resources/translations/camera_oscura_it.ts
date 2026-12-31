@@ -915,12 +915,12 @@ Rimisura il rullino per svilupparlo: scelti, scartati e rotazioni restano.</tran
         <translation>Segnaposto sconosciuto: usa {name}, {roll} o {n}.</translation>
     </message>
     <message>
-        <source>This name is too long for Windows.</source>
-        <translation>Questo nome è troppo lungo per Windows.</translation>
+        <source>This name is too long.</source>
+        <translation>Questo nome è troppo lungo.</translation>
     </message>
     <message>
-        <source>Windows does not accept this name (characters like &lt; &gt; : &quot; / \ | ? * or names like CON, NUL).</source>
-        <translation>Windows non accetta questo nome (caratteri come &lt; &gt; : &quot; / \ | ? * o nomi come CON, NUL).</translation>
+        <source>This name cannot be used: characters like &lt; &gt; : &quot; / \ | ? * and names like CON or NUL do not work on Windows.</source>
+        <translation>Questo nome non si può usare: caratteri come &lt; &gt; : &quot; / \ | ? * e nomi come CON o NUL non funzionano su Windows.</translation>
     </message>
     <message>
         <source>Export {0} frames</source>
@@ -2535,8 +2535,8 @@ Importarle di nuovo come un nuovo rullino?</translation>
 <context>
     <name>SettingsDialog</name>
     <message>
-        <source>Design (mockups, icon, film frame)</source>
-        <translation>Design (mockup, icona, cornice pellicola)</translation>
+        <source>Design (icon, film frame)</source>
+        <translation>Design (icona, cornice pellicola)</translation>
     </message>
     <message>
         <source>Idea, design and development</source>
@@ -3127,8 +3127,8 @@ Importarle di nuovo come un nuovo rullino?</translation>
         <translation>Motore</translation>
     </message>
     <message>
-        <source>Rust (test)</source>
-        <translation>Rust (prova)</translation>
+        <source>Rust (optional)</source>
+        <translation>Rust (facoltativo)</translation>
     </message>
     <message>
         <source>The engine will change at the next start.</source>
@@ -3171,8 +3171,8 @@ Importarle di nuovo come un nuovo rullino?</translation>
         <translation>In questa copia del programma manca l&apos;indirizzo.</translation>
     </message>
     <message>
-        <source>For those trying the beta. Python is the usual engine. Rust is the new engine being built in this version: it does only the parts already confirmed identical to Python, and if something goes wrong Camera Oscura goes back to Python on its own.</source>
-        <translation>Per chi prova la beta. Python è il motore di sempre. Rust è il nuovo motore in costruzione in questa versione: fa solo le parti già confermate identiche a Python e, se qualcosa va storto, Camera Oscura torna a Python da sola.</translation>
+        <source>Python is the usual engine. Rust is optional: it does only the parts confirmed identical to Python, and if something goes wrong Camera Oscura goes back to Python on its own.</source>
+        <translation>Python è il motore di sempre. Rust è facoltativo: fa solo le parti confermate identiche a Python e, se qualcosa va storto, Camera Oscura torna a Python da sola.</translation>
     </message>
     <message>
         <source>From camera-scanned film negatives to finished photos: a JPEG to share, or a DNG for Lightroom.</source>
@@ -3650,6 +3650,10 @@ Importarle di nuovo come un nuovo rullino?</translation>
     <message>
         <source>The Roll levels did not look reliable: each frame uses its own levels.</source>
         <translation>I Livelli del rullino non sembravano affidabili: ogni fotogramma usa i suoi livelli.</translation>
+    </message>
+    <message>
+        <source>The film base measured for this session looks wrong: each of its frames uses its own levels.</source>
+        <translation>La base della pellicola misurata in questa sessione sembra sbagliata: ogni suo fotogramma usa i propri livelli.</translation>
     </message>
     <message>
         <source>No film base for this session: this frame cannot be converted.</source>

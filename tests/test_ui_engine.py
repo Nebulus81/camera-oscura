@@ -10,6 +10,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 from PySide6.QtCore import QSettings
+from PySide6.QtWidgets import QLabel
 
 from camera_oscura.core import native
 from camera_oscura.ui.app import configure_engine, create_app
@@ -55,6 +56,17 @@ def _close(window, dialog):
 
 def _checked(dialog) -> str:
     return native.ENGINES[dialog.engine.checkedId()]
+
+
+def test_the_page_presents_rust_as_optional(app, prefs, log):
+    """Versione stabile: la spiegazione non parla di beta né di prova."""
+    window, dialog = _dialog(prefs)
+    assert dialog.engine.button(1).text() == "Rust (optional)"
+    page = dialog.stack.currentWidget()
+    text = " ".join(w.text() for w in page.findChildren(QLabel))
+    assert "Rust is optional" in text
+    assert "beta" not in text and "test" not in text
+    _close(window, dialog)
 
 
 def test_rust_chosen_and_missing_app_starts_on_python_and_says_so(app, prefs, log, no_rust):

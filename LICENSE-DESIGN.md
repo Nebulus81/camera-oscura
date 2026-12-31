@@ -12,9 +12,9 @@ https://creativecommons.org/licenses/by-nc-nd/4.0/legalcode).
 ## What is "design" here
 
 - the files in `docs/design/`: the colour tokens of the themes;
-- the application icon (`src/camera_oscura/resources/app_icon.ico` and `app_icon.png`);
+- the application icon (`src/camera_oscura/resources/app_icon.ico` and `app_icon.png`, `packaging/app_icon.icns`);
 - the film strip frame image (`src/camera_oscura/resources/film_frames/standard.png`);
-- the screenshots and panel views in `docs/screenshots/` (`library-dark.png`,
+- the screenshots and panel views in `docs/screenshots/` (`library-dark.png`, `crop-by-hand.png`, `split-roll.png`,
   `develop-dark.png`, `develop-light.png`, `export.png`, `preview-negative-positive.png`,
   `panel-histogram-conversion.png`, `panel-basic.png`, `panel-effects.png`,
   `panel-geometry-light.png`, `panel-roll-data.png`) and the photographs shown in them,
@@ -45,7 +45,7 @@ Attribuzione - Non commerciale - Non opere derivate 4.0 Internazionale
 (CC BY-NC-ND 4.0).
 
 Design = i file in `docs/design/` (i token dei colori dei temi),
-l'icona dell'app (`resources/app_icon.ico` e `app_icon.png`) e l'immagine della cornice pellicola
+l'icona dell'app (`resources/app_icon.ico` e `app_icon.png`, `packaging/app_icon.icns`) e l'immagine della cornice pellicola
 (`resources/film_frames/standard.png`), le schermate e i ritagli dei pannelli in
 `docs/screenshots/` (elenco dei file nella parte inglese) con le foto che mostrano, che sono di Marco Duranti. Tutto il resto (codice, test, script, dati,
 traduzioni, temi, piccole icone dell'interfaccia in `resources/icons`) è sotto GPL;

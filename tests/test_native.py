@@ -7,7 +7,7 @@ import re
 import shutil
 import subprocess
 import sys
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from types import ModuleType
 
 import pytest
@@ -315,7 +315,7 @@ def test_build_rust_finds_personal_paths_in_the_module():
     spec = importlib.util.spec_from_file_location("build_rust", ROOT / "scripts" / "build_rust.py")
     build_rust = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(build_rust)
-    home = Path(r"E:\profiles\someone")
+    home = PureWindowsPath(r"E:\profiles\someone")
     cargo = home / ".cargo"
     folders = [home, cargo]
     dirty = rb"panic at E:\profiles\someone\.cargo\registry\src\pyo3\src\lib.rs" + b"\x00"

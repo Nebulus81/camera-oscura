@@ -243,9 +243,9 @@ def test_chosen_format_card_is_highlighted(window, tmp_path, errors):
 
 
 @pytest.mark.parametrize("template, error", [
-    ("foto:1", "Windows does not accept"),
-    ("a/b", "Windows does not accept"),
-    ("CON", "Windows does not accept"),
+    ("foto:1", "This name cannot be used"),
+    ("a/b", "This name cannot be used"),
+    ("CON", "This name cannot be used"),
     ("{nome}", "Unknown placeholder"),
     ("x" * 160, "too long"),
 ])

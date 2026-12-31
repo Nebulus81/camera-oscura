@@ -6,6 +6,8 @@ voluti. Piattaforma offscreen, nessun file vero (scansioni finte)."""
 
 from __future__ import annotations
 
+import sys
+
 import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
@@ -269,9 +271,13 @@ def test_filter_bar_is_compact_and_concentric(app, window, tmp_path, errors):
     assert abs(gap_top - gap_bottom) <= 1  # al centro della barra
 
 
+def _box_title(title: str) -> str:
+    """macOS non dà un titolo ai QMessageBox: Qt lo lascia vuoto."""
+    return "" if sys.platform == "darwin" else title
+
+
 def test_modal_guard_closes_an_unhandled_dialog(app):
-    """ERRORE VOLUTO: una finestra aperta con exec() che nessuno chiude (come la Rinomina che
-    ha fermato la prova veloce per ore): la guardia la chiude e la segna, il test non resta appeso."""
+    """ERRORE VOLUTO: una finestra aperta con exec() che nessuno chiude (come la Rinomina): la guardia la chiude e la segna, il test non resta appeso."""
     import time
     from PySide6.QtCore import QPoint
     from PySide6.QtWidgets import QInputDialog, QMenu, QMessageBox
@@ -287,7 +293,7 @@ def test_modal_guard_closes_an_unhandled_dialog(app):
         menu.exec(QPoint(10, 10))
         assert not ok
         assert time.monotonic() - start < 10
-        assert guard.closed == ["QMessageBox 'Remove Roll'", "QInputDialog 'Rename Roll'", "QMenu ''"]
+        assert guard.closed == [f"QMessageBox '{_box_title('Remove Roll')}'", "QInputDialog 'Rename Roll'", "QMenu ''"]
     finally:
         guard.stop()
 
@@ -336,7 +342,7 @@ def test_modal_guard_closes_a_window_that_asks_before_closing(app):
         dialog.exec()
         assert rescued == [], "la guardia non ha chiuso le finestre: le ha chiuse la rete di sicurezza"
         assert time.monotonic() - start < 5
-        assert guard.closed == ["Asking 'Export'", "QMessageBox 'Stop Export'", "Asking 'Export'"]
+        assert guard.closed == ["Asking 'Export'", f"QMessageBox '{_box_title('Stop Export')}'", "Asking 'Export'"]
         assert stuck == []
     finally:
         net.stop()

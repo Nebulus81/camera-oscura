@@ -99,6 +99,9 @@ def test_plate_hugs_its_elements(app, settings):
     """A riposo nessuno spazio vuoto a destra: il pannellino finisce dopo B | A (più il suo
     margine), ed è centrato; più stacco tra il pallino nero e N | P."""
     w = _window(app, settings)
+    if sys.platform == "darwin":  # a 1440 sul Mac il pannellino è già quello stretto, a sinistra
+        w.resize(1600, 900)
+        _run(app, 200)
     develop = w.develop
     plate = develop.plate
     # l'ultimo elemento VISIBILE: "Optimized preview" sparisce se non c'è posto, e con

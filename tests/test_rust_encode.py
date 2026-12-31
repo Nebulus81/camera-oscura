@@ -14,6 +14,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import platform
+
 import numpy as np
 import pytest
 import tifffile
@@ -196,6 +198,7 @@ def test_every_float32_between_zero_and_one(rust):
                 pytest.fail(f"{name} diverso per {hex(int(x.view(np.uint32)[i]))}: numpy {ref[i]!r}, Rust {got[i]!r}")
 
 
+@pytest.mark.skipif(platform.machine() not in ("AMD64", "x86_64"), reason="istruzioni dei processori Intel e AMD")
 @pytest.mark.parametrize("path", [{"current": "AVX512_SKX", "available": "AVX512_SKX baseline(X86_V2)"},
                                   {"current": "X86_V4", "available": "X86_V4 baseline(X86_V2)"}],
                          ids=["svml", "avx512"])

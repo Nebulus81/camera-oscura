@@ -10,7 +10,7 @@ DNG da lavorare come un RAW della tua mirrorless.*
 
 ![Sviluppo: un fotogramma con i pannelli dei dati del rullino, della conversione e delle regolazioni e la striscia](docs/screenshots/develop-dark.png)
 
-Camera Oscura è un'app gratuita per Windows, che funziona senza internet, per chi scansiona
+Camera Oscura è un'app gratuita per Windows e Mac, che funziona senza internet, per chi scansiona
 i negativi con la propria fotocamera digitale. Importi un rullino e la conversione la fa lei:
 uniforma la luce del tuo banco (se aggiungi uno scatto del pannello luminoso vuoto), toglie la
 maschera arancione e inverte ogni fotogramma con livelli comuni a tutto il rullino, così i
@@ -26,6 +26,19 @@ locali. Per quelli esporti il DNG e continui in Lightroom o in un altro programm
 L'interfaccia è in italiano e in inglese, con un tema scuro e uno chiaro.
 
 *Le schermate mostrano l'interfaccia in inglese.*
+
+## Novità della 0.2
+
+- **Versione per Mac**: per i Mac con Apple Silicon e macOS 15 o successivo.
+- **Ritaglio a mano** (R): sulla scansione intera, con proporzioni fisse, linee per comporre e righello.
+- **Due pellicole in un rullino**: l'app se ne accorge, ti mostra i due gruppi e divide il rullino in due.
+- **Scartati nascosti**: un pulsante nella Libreria, e il provino mostra solo gli altri fotogrammi.
+- **Più fotogrammi girati insieme**: li selezioni e li ruoti o li rifletti in un colpo solo.
+- **Scansioni spostate**: indichi all'app la cartella nuova; scelte e modifiche restano.
+
+![Ritaglio a mano: la scansione intera con il riquadro, una griglia per comporre la foto e la barra per scegliere proporzioni e linee](docs/screenshots/crop-by-hand.png)
+
+![Finestra Split the Roll: i fotogrammi in due gruppi, con i pulsanti per spostare un fotogramma nell'altro gruppo](docs/screenshots/split-roll.png)
 
 ## Tre modi di usarla
 
@@ -71,16 +84,16 @@ diverse, l'app te lo dice e ti propone di dividerlo in due rullini.
 
 La conversione lavora sui dati lineari del RAW, prima di ogni curva:
 
-- **Campo piatto**: lo scatto del pannello senza pellicola corregge la luce non uniforme e la
+- Il **campo piatto**, il tuo scatto del pannello senza pellicola, corregge la luce non uniforme e la
   vignettatura del tuo banco.
-- **Base della pellicola**: la maschera arancione si misura da sola sulla pellicola non
+- La maschera arancione della **base della pellicola** si misura da sola sulla pellicola non
   esposta intorno ai fotogrammi, oppure dal tuo scatto di pellicola non esposta, e si toglie.
-- **Livelli del rullino**: punti di nero e di bianco comuni a tutto il rullino, così ogni
+- Con i **livelli del rullino**, i punti di nero e di bianco sono comuni a tutto il rullino, così ogni
   fotogramma ha la stessa conversione e i colori restano coerenti; le differenze di
   esposizione restano come erano, come in un RAW.
-- **Profili pellicola**: Generic C-41 e Kodak Gold 200 (tutti e due ancora stime, non tarati
+- Ci sono due **profili pellicola**, Generic C-41 e Kodak Gold 200 (tutti e due ancora stime, non tarati
   su una tavola dei colori). Usa il profilo della pellicola che hai davvero usato.
-- **Profilo di resa** *Neutro*, incorporato nel DNG; *Standard* e *Vivido* arriveranno in
+- Il **profilo di resa** *Neutro* è incorporato nel DNG; *Standard* e *Vivido* arriveranno in
   una prossima versione.
 
 L'istogramma mostra quanta parte del fotogramma è sopra il bianco ma ancora **recuperabile**
@@ -113,7 +126,7 @@ Lightroom. Togliendo la spunta *Solo fotogramma* nella finestra Esporta, anche J
 
 </td>
 <td width="45%" valign="top">
-<img src="docs/screenshots/panel-geometry-light.png" width="290" alt="Pannello Geometry nel tema chiaro: ritaglio automatico, raddrizzamento, prospettiva, curvatura, rotazione, rifletti, angolo a mano e margine">
+<img src="docs/screenshots/panel-geometry-light.png" width="290" alt="Pannello Geometry nel tema chiaro: ritaglio automatico, raddrizzamento, margine, prospettiva e curvatura, poi ritaglio a mano, copia e incolla del ritaglio, angolo, righello, rotazione e Rifletti">
 </td>
 </tr>
 </table>
@@ -175,7 +188,7 @@ vuoti non si scrivono.
 
 ![Finestra Esporta: JPEG con la cornice pellicola, un'anteprima per fotogramma](docs/screenshots/export.png)
 
-- **DNG lineare** (il formato principale): tutte le impostazioni di sviluppo restano
+- In un **DNG lineare** (il formato principale) tutte le impostazioni di sviluppo restano
   modificabili in Lightroom.
 - **TIFF 16 bit** (ProPhoto RGB) e **JPEG** (sRGB o Adobe RGB, quattro livelli di qualità),
   anche come JPEG in più accanto al DNG, con il lato lungo a scelta (2160 o 1080 px).
@@ -185,7 +198,29 @@ vuoti non si scrivono.
 
 ## Scaricare e installare
 
-Requisiti: un PC a 64 bit con **Windows 10 o 11**. Non serve Python né altri programmi.
+### Requisiti
+
+| Computer | Che cosa serve |
+|---|---|
+| Windows | Un PC a 64 bit con Windows 10 o 11 |
+| Mac | Un Mac con Apple Silicon (M1 o successivo) e macOS 15 o successivo. I Mac con processore Intel non sono supportati |
+
+Non serve Python né altri programmi.
+
+### Quale file scaricare
+
+Tutti i file sono nella pagina [Releases](https://github.com/Nebulus81/camera-oscura/releases).
+
+| File | Che cos'è | Istruzioni |
+|---|---|---|
+| `CameraOscura-<versione>-Setup.exe` | Windows, programma di installazione | [Windows](#windows) |
+| `CameraOscura-<versione>-Portable.zip` | Windows, versione portatile: funziona senza installazione, anche da una chiavetta | [Windows](#windows) |
+| `CameraOscura-<versione>-macOS-arm64.dmg` | Mac | [Mac](#mac) |
+
+Nei nomi dei file e nei comandi qui sotto, al posto di `<versione>` va la versione che hai
+scaricato, per esempio `0.2.0`.
+
+### Dimensioni dello schermo
 
 Con i due pannelli laterali della Libreria aperti la finestra chiede almeno circa 1364 px di
 larghezza in italiano (1290 in inglese). Sugli schermi più stretti la Libreria tiene aperto un
@@ -193,89 +228,233 @@ pannello laterale alla volta (aprendone uno si chiude l'altro), mentre lo Svilup
 tutti e due; funziona fino a 1366 × 768 al 125%, e le finestre Importa, Esporta e Impostazioni
 scorrono.
 
-Dalla pagina [Releases](https://github.com/Nebulus81/camera-oscura/releases) scarica uno dei due:
+## Windows
 
-- `CameraOscura-<versione>-Setup.exe` — il programma di installazione: chiede i diritti di
-  amministratore e installa il programma per tutti gli utenti in
-  `C:\Program Files\Camera Oscura` (collegamento nel menu Start, disinstallazione).
-- `CameraOscura-<versione>-Portable.zip` — la versione portatile: estrai lo zip dove vuoi (anche
-  su una chiavetta) e avvia `Camera Oscura.exe`. Impostazioni e catalogo stanno in
-  `%APPDATA%\CameraOscura` in tutte e due le versioni.
+Se vuoi essere sicuro che il file sia quello originale prima di aprirlo, comincia da
+[Verificare il file su Windows](#verificare-il-file-su-windows).
 
-### Gli avvisi di Windows
+### Installare su Windows
 
-Camera Oscura è un progetto open source indipendente e i suoi file non hanno la firma a
-pagamento di Windows. Per questo Windows mostra uno o due avvisi, normali per i programmi
-senza quella firma:
+Con il programma di installazione:
 
-- **Controllo dell'account utente (sempre, con il programma di installazione).**
-  L'installazione chiede i diritti di amministratore, quindi Windows chiede sempre
-  "Consentire a questa app di un autore sconosciuto di apportare modifiche al dispositivo?",
-  con **Autore: Sconosciuto**. Fai clic su **Sì** (Windows può chiedere la password di un
-  amministratore). La versione portatile non chiede i diritti di amministratore e non mostra
-  questa finestra.
-- **SmartScreen (a volte, per i file scaricati da internet).** Prima di quella, la prima volta
-  che apri un file scaricato da internet (il programma di installazione, o
-  `Camera Oscura.exe` dello zip portatile), Windows può mostrare una finestra blu "Windows ha
-  protetto il PC". Fai clic su **Ulteriori informazioni**, poi su **Esegui comunque**. Può
-  anche non comparire.
+1. Apri `CameraOscura-<versione>-Setup.exe`.
+2. Windows mostra uno o due avvisi, normali per i programmi senza una firma a pagamento:
+   1. Se una finestra blu dice "Windows ha protetto il PC", fai clic su **Ulteriori informazioni**,
+      poi su **Esegui comunque**. Compare solo a volte, per i file scaricati da internet.
+   2. Quando Windows chiede "Consentire a questa app di un autore sconosciuto di apportare modifiche
+      al dispositivo?", con **Autore: Sconosciuto**, fai clic su **Sì**. Questa finestra compare
+      sempre, perché l'installazione chiede i diritti di amministratore; Windows può chiedere la
+      password di un amministratore.
+3. Segui l'installazione. Il programma va in `C:\Program Files\Camera Oscura`, per tutti gli utenti,
+   con un collegamento nel menu Start.
 
-Se vuoi essere sicuro che il file sia quello originale prima di dire sì, controllalo come
-spiegato qui sotto.
+Con la versione portatile:
 
-### Controllare che il file sia originale
+1. Estrai `CameraOscura-<versione>-Portable.zip` dove vuoi, anche su una chiavetta.
 
-Ogni versione ha un file `SHA256SUMS.txt` e una firma (`.minisig`) per ogni file.
+La versione portatile non chiede i diritti di amministratore.
 
-**SHA256** (in PowerShell, nella cartella del file scaricato):
+### Primo avvio su Windows
 
-```powershell
-Get-FileHash .\CameraOscura-<versione>-Setup.exe -Algorithm SHA256
-```
+1. Apri l'app:
+   - se hai usato il programma di installazione, apri **Camera Oscura** dal menu Start;
+   - se usi la versione portatile, apri `Camera Oscura.exe` nella cartella che hai estratto.
+2. Con la versione portatile, la prima volta può comparire la finestra blu "Windows ha protetto il
+   PC". Fai clic su **Ulteriori informazioni**, poi su **Esegui comunque**.
 
-Al posto di `<versione>` scrivi la versione che hai scaricato, per esempio `0.2.0-beta.3`, qui
-e nei comandi qui sotto.
+Gli avvisi compaiono perché Camera Oscura è un progetto open source indipendente e i suoi file non
+hanno la firma a pagamento di Windows.
 
-Il valore deve essere uguale a quello scritto per quel file in `SHA256SUMS.txt`.
+### Aggiornare su Windows
 
-**minisign** (dimostra che i file vengono dall'autore): installa
-[minisign](https://jedisct1.github.io/minisign/), metti i file `.minisig` accanto a quelli
-scaricati e scrivi:
+1. Chiudi Camera Oscura.
+2. Installa la nuova versione:
+   - con il programma di installazione, apri il nuovo `Setup.exe`: sostituisce la versione di prima;
+   - con la versione portatile, estrai il nuovo file in una cartella nuova e cancella quella vecchia.
 
-```powershell
-minisign -Vm CameraOscura-<versione>-Setup.exe -P RWRbvhXBF/doNAGX5MF+CXSRJURBX7p05R5QqTlRjKfSWBsrbSaVofTk
-minisign -Vm CameraOscura-<versione>-Portable.zip -P RWRbvhXBF/doNAGX5MF+CXSRJURBX7p05R5QqTlRjKfSWBsrbSaVofTk
-minisign -Vm SHA256SUMS.txt -P RWRbvhXBF/doNAGX5MF+CXSRJURBX7p05R5QqTlRjKfSWBsrbSaVofTk
-```
+Rullini, modifiche e impostazioni restano.
 
-La chiave pubblica del progetto è:
+### Disinstallare da Windows
+
+1. Chiudi Camera Oscura.
+2. Togli il programma:
+   - se hai usato il programma di installazione, apri **Disinstalla Camera Oscura** dal menu Start;
+   - se usi la versione portatile, cancella la sua cartella.
+3. Se vuoi togliere tutto, cancella anche la cartella `%APPDATA%\CameraOscura`: contiene le
+   impostazioni e il catalogo di tutte e due le versioni.
+
+Le tue scansioni non si toccano mai.
+
+### Verificare il file su Windows
+
+Ogni versione ha un file `SHA256SUMS.txt` e una firma (`.minisig`) per ogni file. Il primo controllo
+dice che il file è arrivato intero, il secondo che viene dall'autore.
+
+1. Scarica `SHA256SUMS.txt` e i file `.minisig` nella stessa cartella del file scaricato.
+2. Apri PowerShell in quella cartella e calcola il valore SHA-256:
+
+   ```powershell
+   Get-FileHash .\CameraOscura-<versione>-Setup.exe -Algorithm SHA256
+   ```
+
+3. Confrontalo con quello scritto per quel file in `SHA256SUMS.txt`: devono essere uguali.
+4. Installa [minisign](https://jedisct1.github.io/minisign/) e controlla le firme dei file che hai
+   scaricato:
+
+   ```powershell
+   minisign -Vm CameraOscura-<versione>-Setup.exe -P RWRbvhXBF/doNAGX5MF+CXSRJURBX7p05R5QqTlRjKfSWBsrbSaVofTk
+   minisign -Vm CameraOscura-<versione>-Portable.zip -P RWRbvhXBF/doNAGX5MF+CXSRJURBX7p05R5QqTlRjKfSWBsrbSaVofTk
+   minisign -Vm SHA256SUMS.txt -P RWRbvhXBF/doNAGX5MF+CXSRJURBX7p05R5QqTlRjKfSWBsrbSaVofTk
+   ```
+
+5. "Signature and comment signature verified" vuol dire che il file è originale.
+
+Per la versione 0.1.0 usa la [chiave precedente](#chiave-pubblica).
+
+## Mac
+
+La versione per Mac fa le stesse cose di quella per Windows. Manca solo il motore di calcolo Rust,
+facoltativo: i calcoli li fa Python.
+
+Se vuoi essere sicuro che il file sia quello originale prima di aprirlo, comincia da
+[Verificare il file sul Mac](#verificare-il-file-sul-mac).
+
+### Installare sul Mac
+
+1. Apri il file `.dmg` scaricato.
+2. Trascina **Camera Oscura** su **Applicazioni**. Fallo prima di aprire l'app: non avviarla dalla
+   finestra del `.dmg`.
+
+### Primo avvio sul Mac
+
+1. Apri **Camera Oscura** da Applicazioni. La prima volta macOS la ferma con l'avviso "Camera
+   Oscura.app non è stata aperta" e scrive che Apple non è in grado di verificare che non contenga
+   malware.
+2. Fai clic su **Fine**, non su **Sposta nel Cestino**.
+3. Apri **Impostazioni di Sistema › Privacy e sicurezza** e scorri fino al messaggio su Camera
+   Oscura.
+4. Fai clic su **Apri comunque**, poi conferma con la password.
+   - Il pulsante resta lì per circa un'ora dopo l'avviso.
+   - Se non lo vedi, apri di nuovo l'app.
+
+Da quel momento l'app si apre normalmente.
+
+L'avviso compare perché Camera Oscura è un progetto open source indipendente, senza l'account
+sviluppatore a pagamento che serve per far controllare le app ad Apple: non vuol dire che nel file
+sia stato trovato qualcosa.
+
+### Aggiornare sul Mac
+
+1. Chiudi Camera Oscura.
+2. Apri il nuovo file `.dmg`, trascina **Camera Oscura** su **Applicazioni** e scegli
+   **Sostituisci**.
+3. Apri **Camera Oscura** da Applicazioni. Per la nuova copia l'avviso del primo avvio può tornare:
+   se compare, ripeti i punti da 2 a 4 di [Primo avvio sul Mac](#primo-avvio-sul-mac).
+
+Rullini, modifiche e impostazioni restano.
+
+### Disinstallare dal Mac
+
+1. Chiudi Camera Oscura.
+2. Spostala da Applicazioni al Cestino.
+3. Se vuoi togliere tutto, cancella anche la cartella `.config/CameraOscura` dentro la tua cartella
+   Inizio: contiene le impostazioni e il catalogo. È nascosta: nel Finder premi ⌘⇧. per vederla.
+
+Le tue scansioni non si toccano mai.
+
+### Verificare il file sul Mac
+
+Ogni versione ha un file `SHA256SUMS.txt` e una firma (`.minisig`) per ogni file. Il primo controllo
+dice che il file è arrivato intero, il secondo che viene dall'autore.
+
+1. Scarica `SHA256SUMS.txt` e i file `.minisig` nella stessa cartella del file scaricato.
+2. Apri il Terminale in quella cartella e calcola il valore SHA-256:
+
+   ```sh
+   shasum -a 256 CameraOscura-<versione>-macOS-arm64.dmg
+   ```
+
+3. Confrontalo con quello scritto per quel file in `SHA256SUMS.txt`: devono essere uguali.
+4. Installa [minisign](https://jedisct1.github.io/minisign/) e controlla le firme:
+
+   ```sh
+   minisign -Vm CameraOscura-<versione>-macOS-arm64.dmg -P RWRbvhXBF/doNAGX5MF+CXSRJURBX7p05R5QqTlRjKfSWBsrbSaVofTk
+   minisign -Vm SHA256SUMS.txt -P RWRbvhXBF/doNAGX5MF+CXSRJURBX7p05R5QqTlRjKfSWBsrbSaVofTk
+   ```
+
+5. "Signature and comment signature verified" vuol dire che il file è originale.
+
+## Chiave pubblica
+
+La chiave pubblica del progetto, già scritta nei comandi qui sopra, firma i file dalla 0.2.0-beta.1
+in poi:
 
 ```
 RWRbvhXBF/doNAGX5MF+CXSRJURBX7p05R5QqTlRjKfSWBsrbSaVofTk
 ```
 
-Dalla 0.2.0-beta.1 i file sono firmati con questa chiave. I file della 0.1.0 sono firmati con la
-chiave precedente, `RWTYh1AmQ9J8vHdgALS9dg7pZIBN324vsOHKLu618js8rL3pCThSRRI9`: per controllarli usa quella.
+I file della 0.1.0 sono firmati con la chiave precedente. Per controllarli usa questa nei comandi:
 
-"Signature and comment signature verified" vuol dire che il file è originale.
+```
+RWTYh1AmQ9J8vHdgALS9dg7pZIBN324vsOHKLu618js8rL3pCThSRRI9
+```
 
 ## Avviare dal codice sorgente
 
-Serve Python 3.11 o successivo.
+Serve Python 3.11 o successivo. Come si creano i pacchetti: `packaging/README.md`.
 
-```powershell
-git clone https://github.com/Nebulus81/camera-oscura.git
-cd camera-oscura
-python -m venv .venv
-.venv\Scripts\python.exe -m pip install -e .[dev]
-.venv\Scripts\python.exe -m camera_oscura.ui
-```
+### Codice sorgente su Windows
 
-Test: `.venv\Scripts\python.exe -m pytest -m "not slow"`. I test che usano scansioni vere si
-saltano se le scansioni non ci sono. Come si crea l'installer: `packaging/README.md`.
+1. Scarica il codice e installa le librerie:
 
-Facoltativo: il nuovo motore di calcolo Rust (Impostazioni › Avanzate, spento di partenza) richiede Rust e maturin:
-`.venv\Scripts\python.exe scripts\build_rust.py`. Senza, si usa Python.
+   ```powershell
+   git clone https://github.com/Nebulus81/camera-oscura.git
+   cd camera-oscura
+   python -m venv .venv
+   .venv\Scripts\python.exe -m pip install -e .[dev]
+   ```
+
+2. Avvia l'app:
+
+   ```powershell
+   .venv\Scripts\python.exe -m camera_oscura.ui
+   ```
+
+3. Per eseguire i test (quelli che usano scansioni vere si saltano se le scansioni non ci sono):
+
+   ```powershell
+   .venv\Scripts\python.exe -m pytest -m "not slow"
+   ```
+
+4. Facoltativo: costruisci il nuovo motore di calcolo Rust (Impostazioni › Avanzate, spento di
+   partenza). Richiede Rust e maturin; senza, si usa Python.
+
+   ```powershell
+   .venv\Scripts\python.exe scripts\build_rust.py
+   ```
+
+### Codice sorgente sul Mac
+
+1. Scarica il codice e installa le librerie:
+
+   ```sh
+   git clone https://github.com/Nebulus81/camera-oscura.git
+   cd camera-oscura
+   python3 -m venv .venv
+   .venv/bin/python -m pip install -e ".[dev]"
+   ```
+
+2. Avvia l'app:
+
+   ```sh
+   .venv/bin/python -m camera_oscura.ui
+   ```
+
+3. Per eseguire i test (quelli che usano scansioni vere si saltano se le scansioni non ci sono):
+
+   ```sh
+   .venv/bin/python -m pytest -m "not slow"
+   ```
 
 ## Alternative
 
@@ -284,11 +463,11 @@ source più tecnici per convertire i negativi.
 
 ## Licenza
 
-- Codice del programma: **GNU GPL v3.0 o successive** (`LICENSE`). Copyright © 2026
+- Il codice del programma ha la licenza **GNU GPL v3.0 o successive** (`LICENSE`). Copyright © 2026
   Marco Duranti.
-- Design (token dei colori dei temi in `docs/design/`, icona dell'app, immagine della cornice) e le schermate in
-  `docs/screenshots` (foto di Marco Duranti): **CC BY-NC-ND 4.0**, vedi `LICENSE-DESIGN.md`.
-- Caratteri tipografici: SIL Open Font License 1.1. Altre librerie: vedi
+- Il design (token dei colori dei temi in `docs/design/`, icona dell'app, immagine della cornice) e le
+  schermate in `docs/screenshots` (foto di Marco Duranti) hanno la licenza **CC BY-NC-ND 4.0**, vedi `LICENSE-DESIGN.md`.
+- I caratteri tipografici hanno la SIL Open Font License 1.1. Per le altre librerie vedi
   `THIRD_PARTY_NOTICES.md`.
 
 Chi distribuisce una versione modificata deve dire chiaramente che è modificata e che non è

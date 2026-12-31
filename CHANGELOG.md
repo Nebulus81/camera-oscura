@@ -3,6 +3,30 @@
 All notable changes to Camera Oscura are listed here.
 Versions follow the form `MAJOR.MINOR.PATCH`, with pre-releases shown as `-beta.N` or `-rc.N`.
 
+## 0.2.0 Rivelatore
+
+The first stable release after 0.1.0: it includes everything listed under the three betas below.
+"Rivelatore" is Italian for the developer, the bath that makes the picture appear on the film.
+
+### Added
+- Camera Oscura for Mac: a `.dmg` for Macs with Apple Silicon and macOS 15 or later. It does the same
+  things as the Windows version, without the optional Rust engine. It is not signed by Apple, so the
+  first time it is opened from System Settings: the README explains how.
+
+### Changed
+- Export: the messages about file names that cannot be used are the same on Windows and Mac.
+
+### Fixed
+- In some rolls with more than one scanning session, frames came out green or almost black: the film
+  base measured for their session was wrong, but they still used the roll levels of the other sessions.
+  Now each frame of that session uses its own levels, a warning says so, and "Roll levels" is shown as
+  off in Develop.
+- When the frame was not found and the black film holder shows around it, a frame using its own levels
+  had a strong blue cast, and its DNG could show blotches and bands of colour in Lightroom. Colours and
+  DNG range now come from the central part of the scan. If the holder reaches that part too, crop by
+  hand and re-measure the roll.
+- Rolls already imported get both corrections only when you re-measure them.
+
 ## 0.2.0-beta.3
 
 ### Added

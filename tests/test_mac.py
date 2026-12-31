@@ -12,14 +12,14 @@ import types
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import QSettings
-from PySide6.QtWidgets import QApplication, QLabel, QWidget
+from PySide6.QtCore import QLocale, QSettings
+from PySide6.QtGui import QAction
+from PySide6.QtWidgets import QAbstractButton, QApplication, QLabel, QWidget
 
-from camera_oscura.ui import crash, motion, single_instance
+from camera_oscura.ui import crash, language, motion, single_instance
 from camera_oscura.ui.app import create_app
 from camera_oscura.ui.keys import native_keys
 from camera_oscura.ui.main_window import CATALOG_FILE, MainWindow
-from camera_oscura.ui.prefs import preferences
 from test_single_instance import LAUNCH, _holder, _start
 
 real_unix = pytest.mark.skipif(sys.platform == "win32", reason="blocco dei file e permessi di Mac e Linux")
@@ -64,6 +64,8 @@ def fake_fcntl(monkeypatch):
     ("Ctrl + rotellina ingrandisce", "⌘ + rotellina ingrandisce"),
     ("Ctrl", "⌘"),
     ("Controllo", "Controllo"),
+    ("Shift", "⇧"),
+    ("Ritaglio: spostalo (Maiusc: passi più grandi)", "Ritaglio: spostalo (⇧: passi più grandi)"),
 ])
 def test_keys_in_the_texts(monkeypatch, text, on_mac):
     monkeypatch.setattr(sys, "platform", "win32")
@@ -73,15 +75,69 @@ def test_keys_in_the_texts(monkeypatch, text, on_mac):
 
 
 def test_no_ctrl_left_in_the_window(app, mac):
-    """Finestra e Impostazioni con i rami del Mac: nessun "Ctrl" e nessun "File Explorer" a schermo."""
-    from camera_oscura.ui.dialogs.settings import SettingsDialog
+    """Finestra e Impostazioni con i rami del Mac: nessun "Ctrl", "Shift", "File Explorer" o "Windows"."""
+    from camera_oscura.ui.dialogs.settings import PAGE_SHORTCUTS, SettingsDialog
     window = MainWindow(QSettings(str(mac / "prefs.ini"), QSettings.IniFormat))
     dialog = SettingsDialog(window)
+    dialog.open_page(PAGE_SHORTCUTS)
     texts = [w.toolTip() for top in (window, dialog) for w in top.findChildren(QWidget)]
     texts += [w.text() for top in (window, dialog) for w in top.findChildren(QLabel)]
-    assert not [t for t in texts if "Ctrl" in t or "File Explorer" in t]
+    assert not [t for t in texts if any(word in t for word in ("Ctrl", "Shift", "File Explorer", "Windows"))]
     assert any("⌘" in t for t in texts)
     dialog.close()
+    window.close()
+
+
+def test_no_engine_choice_on_the_mac(app, mac):
+    """Sul Mac Rust non c'è: niente pagina Avanzate, e le altre pagine si aprono al posto giusto."""
+    from camera_oscura.ui.dialogs.settings import PAGE_ABOUT, PAGE_ADVANCED, PAGES, SettingsDialog
+    window = MainWindow(QSettings(str(mac / "prefs.ini"), QSettings.IniFormat))
+    dialog = SettingsDialog(window)
+    assert dialog.pages == tuple(p for p in PAGES if p != PAGE_ADVANCED)
+    assert dialog.nav.count() == dialog.stack.count() == len(PAGES) - 1
+    dialog.open_page(PAGE_ABOUT)
+    assert dialog.current_page() == PAGE_ABOUT
+    assert dialog.stack.currentWidget().isAncestorOf(dialog.version_label)
+    texts = [w.text() for w in dialog.findChildren(QLabel)] + [b.text() for b in dialog.findChildren(QAbstractButton)]
+    assert not [t for t in texts if "Rust (" in t or "Python is" in t]
+    dialog.close()
+    window.close()
+
+
+@pytest.mark.parametrize("answer, expected", [
+    ('(\n    "it-IT",\n    "en-GB"\n)\n', "it"),
+    ('(\n    "en-IT",\n    "it-IT"\n)\n', "en"),  # conta la prima, non il paese
+    ("(\n    it\n)\n", "it"),
+    ('(\n    "de-DE"\n)\n', "en"),
+])
+def test_language_without_lang(monkeypatch, answer, expected):
+    """Un'app avviata dal Finder non ha `LANG`: conta la lingua delle Impostazioni di Sistema."""
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(language.subprocess, "run", lambda *_a, **_k: types.SimpleNamespace(stdout=answer))
+    assert language.system_language() == expected
+    assert language.system_language(QLocale(QLocale.Italian)) == "it"  # una lingua data vale sempre
+
+
+@pytest.mark.parametrize("answer", ["", "The domain/default pair of (kCFPreferencesAnyApplication) does not exist", OSError()])
+def test_language_that_cannot_be_read(monkeypatch, answer):
+    """ERRORE VOLUTO: il Mac non dice la lingua: resta quella di Qt, senza errori."""
+    def run(*_args, **_kwargs):
+        if isinstance(answer, OSError):
+            raise answer
+        return types.SimpleNamespace(stdout="", stderr=answer)
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(language.subprocess, "run", run)
+    monkeypatch.setattr(language, "QLocale", types.SimpleNamespace(system=lambda: QLocale(QLocale.Italian)))
+    assert language.system_language() == "it"
+
+
+def test_items_for_the_app_menu(app, mac):
+    """Sul Mac Impostazioni, Esci e Informazioni stanno nel menu dell'app; con il solo testo Qt non
+    riconosce "Impostazioni"."""
+    window = MainWindow(QSettings(str(mac / "prefs.ini"), QSettings.IniFormat))
+    roles = {key: action.menuRole() for key, action in window.actions.items()}
+    assert (roles["settings"], roles["quit"], roles["about"]) == (
+        QAction.PreferencesRole, QAction.QuitRole, QAction.AboutRole)
     window.close()
 
 
@@ -117,6 +173,7 @@ def test_error_window(mac, monkeypatch):
     """L'errore va nel registro e in una finestra del Mac; il testo passa come argomento."""
     calls = []
     monkeypatch.setattr(crash.subprocess, "run", lambda command, **_: calls.append(command))
+    monkeypatch.setattr(language, "_mac_language", lambda: "en")  # anche lei lancia un programma
     monkeypatch.setenv("QT_QPA_PLATFORM", "cocoa")
     crash.report(ValueError, ValueError('con "virgolette" e \\'), None)
     assert 'con "virgolette" e \\' in (mac / "error.log").read_text(encoding="utf-8")
@@ -153,9 +210,14 @@ def test_reduce_motion_is_read_from_qt(app, monkeypatch):
 # ------------------------------------------------------------------ solo Mac e Linux, sistema vero
 
 @real_unix
-def test_real_log_folder_is_the_preferences_folder(monkeypatch):
-    monkeypatch.delenv("APPDATA", raising=False)
-    assert crash.log_path().parent == Path(preferences().fileName()).parent
+def test_real_log_folder_is_the_preferences_folder(tmp_path):
+    """In un processo a parte: Qt ricorda la cartella di XDG_CONFIG_HOME letta la prima volta."""
+    env = {k: v for k, v in os.environ.items() if k != "APPDATA"} | {"XDG_CONFIG_HOME": str(tmp_path)}
+    script = ("from pathlib import Path; from camera_oscura.ui import crash; from camera_oscura.ui.prefs import preferences; "
+              "print(crash.log_path().parent); print(Path(preferences().fileName()).parent)")
+    log, prefs = subprocess.run([sys.executable, "-c", script], env=env, capture_output=True, text=True,
+                                check=True, timeout=60).stdout.split("\n")[:2]
+    assert log == prefs == str(tmp_path / "CameraOscura")
 
 
 @real_unix

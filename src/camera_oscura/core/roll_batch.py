@@ -43,7 +43,8 @@ Due parti:
    - la base precisa di ogni fotogramma sulla scansione corretta (`uniform_light`);
    - la base della sessione: dallo scatto di base, se c'è (`find_base_in_file`), altrimenti
      la mediana delle basi dei suoi fotogrammi (`session_base`);
-   - l'analisi del rullino sui ritagli divisi per la base della sessione.
+   - l'analisi del rullino sui ritagli divisi per la base della sessione; una sessione
+     con la base sbagliata resta fuori e usa i livelli di ogni foto (`own_levels`).
    Poi `MeasuredRoll.scan_for(fotogramma)` legge il RAW a piena risoluzione e restituisce la
    `Scan` pronta per `core/render.py`, con il fotogramma già trovato (coordinate relative).
 """
@@ -70,7 +71,9 @@ from camera_oscura.core.flat_field import FlatField, apply_flat_field, load_flat
 from camera_oscura.core.geometry import FrameDetection, GeometrySettings, ManualCrop, detect_frame, transform
 from camera_oscura.core.raw_io import LinearImage, load_linear
 from camera_oscura.core.render import Scan
-from camera_oscura.core.roll_analysis import FrameStats, RollAnalysis, analyze_roll, measure_frame, session_base
+from camera_oscura.core.roll_analysis import (
+    WARN_OWN_LEVELS, FrameStats, RollAnalysis, analyze_roll, measure_frame, session_base, sessions_with_wrong_base,
+)
 
 SCHEMA_VERSION = 2  # 2: dati per fotogramma, tempo e diaframma
 EXPOSURES = (24, 36)  # pose di un rullino 35 mm
@@ -328,6 +331,8 @@ class MeasuredFrame:
     error: str = ""  # ERR_SCAN_MISSING / ERR_SCAN_UNREADABLE: il fotogramma non si è potuto misurare
     # Fotogramma non trovato o scartato: il ritaglio manuale che c'era alla misura
     manual_crop: ManualCrop | None = None
+    # Non trovato e senza ritaglio: livelli dalla parte centrale della scansione (render.CENTER)
+    center_levels: bool = False
 
 
 @dataclass
@@ -339,6 +344,7 @@ class MeasuredRoll:
     roll: RollAnalysis
     flats: dict[str, FlatField] = field(default_factory=dict)  # solo i campi piatti usati
     flat_warnings: dict[str, list[str]] = field(default_factory=dict)  # sessione -> avvisi del suo campo piatto
+    own_levels: frozenset[str] = frozenset()  # sessioni con la base sbagliata: livelli di ogni foto
 
     def scan_for(self, frame: FrameSpec, half_size: bool = False,
                  read: Callable[[], LinearImage] | None = None) -> Scan:
@@ -353,7 +359,8 @@ class MeasuredRoll:
         image = read() if read is not None else load_linear(frame.path, half_size=half_size)
         return Scan(image.pixels, image.info.xyz_to_camera, measured.detection,
                     self.session_bases[frame.session], flat=self.flats.get(frame.session),
-                    roll=self.roll, measured_crop=measured.manual_crop)
+                    roll=None if frame.session in self.own_levels else self.roll,
+                    measured_crop=measured.manual_crop, center_levels=measured.center_levels)
 
 
 class ReadAhead:
@@ -426,8 +433,15 @@ def measure_roll(spec: RollSpec, progress: Callable[[str], None] | None = print,
         if session in bases:
             stats[name] = measure_frame(divide_by_base(crop, bases[session]), bases[session])
             frames[name] = replace(frames[name], stats=stats[name])
-    roll = analyze_roll(stats)
-    return MeasuredRoll(spec, frames, bases, base_warnings, roll, flats, flat_warnings)
+    own_levels = sessions_with_wrong_base(stats, {n: f.spec.session for n, f in frames.items()},
+                                          [n for n, f in frames.items() if f.manual_crop is not None])
+    roll = analyze_roll(stats, [n for n in stats if frames[n].spec.session in own_levels])
+    if own_levels and roll.levels is not None:  # senza livelli lo dice già l'avviso del rullino
+        roll = replace(roll, warnings=(*roll.warnings, WARN_OWN_LEVELS))
+        for name, frame in frames.items():
+            if frame.spec.session in own_levels:
+                frames[name] = replace(frame, warnings=(*frame.warnings, WARN_OWN_LEVELS))
+    return MeasuredRoll(spec, frames, bases, base_warnings, roll, flats, flat_warnings, own_levels)
 
 
 def _measure_frame(frame: FrameSpec, scans: ReadAhead, index: int, flats: dict[str, FlatField],
@@ -454,7 +468,8 @@ def _measure_frame(frame: FrameSpec, scans: ReadAhead, index: int, flats: dict[s
         step = max(1, max(cropped.shape[:2]) // ANALYSIS_SIDE)
         crops[frame.name] = np.ascontiguousarray(cropped[::step, ::step])
     warnings = tuple(detection.warnings() + auto.warnings())
-    frames[frame.name] = MeasuredFrame(frame, detection, auto.base, None, warnings, manual_crop=manual_crop)
+    frames[frame.name] = MeasuredFrame(frame, detection, auto.base, None, warnings, manual_crop=manual_crop,
+                                       center_levels=not detection.found and manual_crop is None)
     say(f"{frame.name}: {', '.join(warnings) or 'nessun avviso'}")
 
 
@@ -481,13 +496,17 @@ def measures_to_dict(measured: MeasuredRoll) -> dict:
                           # Facoltativa: serve solo a riconoscere due pellicole nel rullino
                           **({} if m.base is None else {"base": [float(v) for v in m.base.rgb]}),
                           # solo se c'è: le misure senza ritagli manuali restano come prima
-                          **({} if m.manual_crop is None else {"manual_crop": m.manual_crop.to_dict()})}
+                          **({} if m.manual_crop is None else {"manual_crop": m.manual_crop.to_dict()}),
+                          # idem: chi non ce l'ha (misure di prima) resta com'era fino alla rimisura
+                          **({"center_levels": True} if m.center_levels else {})}
                    for name, m in measured.frames.items()},
         "session_bases": {name: asdict(base) for name, base in measured.session_bases.items()},
         "base_warnings": measured.base_warnings,
         "flat_warnings": measured.flat_warnings,
         "flats_used": sorted(measured.flats),
         "roll": measured.roll.to_dict(),
+        # facoltativa: le misure di prima non l'hanno e valgono come allora, fino alla rimisura
+        **({"own_levels": sorted(measured.own_levels)} if measured.own_levels else {}),
     }
 
 
@@ -516,13 +535,18 @@ def measured_from_dict(spec: RollSpec, data: dict | None) -> MeasuredRoll:
         for frame in spec.frames:
             item = data["frames"][frame.name]
             detection = None if item["detection"] is None else FrameDetection.from_dict(item["detection"])
-            crop = item.get("manual_crop")
+            crop, center = item.get("manual_crop"), item.get("center_levels", False)
+            if not isinstance(center, bool):
+                raise ValueError("center_levels")
             frames[frame.name] = MeasuredFrame(frame, detection, None, None, tuple(item["warnings"]), item["error"],
-                                               None if crop is None else ManualCrop.from_dict(crop))
+                                               None if crop is None else ManualCrop.from_dict(crop), center)
         bases = {name: FilmBase(tuple(b["rgb"]), b["variation"], b["clipped_fraction"], b["pixel_count"])
                  for name, b in data["session_bases"].items()}
         roll = RollAnalysis.from_dict(data["roll"])
         flats_used = list(data["flats_used"])
+        own_levels = data.get("own_levels", [])
+        if not isinstance(own_levels, list) or not all(isinstance(s, str) for s in own_levels):
+            raise ValueError("own_levels")
         base_warnings, flat_warnings = dict(data["base_warnings"]), dict(data["flat_warnings"])
     except (KeyError, TypeError, ValueError) as error:  # file a metà o scritto a mano
         if isinstance(error, RollSpecError):
@@ -534,4 +558,4 @@ def measured_from_dict(spec: RollSpec, data: dict | None) -> MeasuredRoll:
         if session is None or session.flat is None:
             raise RollSpecError(ERR_MEASURES_OUTDATED, f"campo piatto della sessione {name}")
         flats[name] = load_flat_field(session.flat)
-    return MeasuredRoll(spec, frames, bases, base_warnings, roll, flats, flat_warnings)
+    return MeasuredRoll(spec, frames, bases, base_warnings, roll, flats, flat_warnings, frozenset(own_levels))

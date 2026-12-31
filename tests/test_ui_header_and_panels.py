@@ -3,6 +3,7 @@ confronti compatti, con gli errori voluti: preferenze rovinate, finestra
 piccola, carattere mancante, tema rovinato. Piattaforma offscreen, nessuna scansione vera."""
 
 import os
+import sys
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -71,7 +72,11 @@ def test_bad_widths_in_preferences_fall_back(app, settings):
     settings.setValue(LEFT_KEY + "/open", "forse")
     w = _window(app, settings)
     left, center, right = w.develop.splitter.sizes()
-    assert left == LEFT_WIDTHS[1] and right == RIGHT_WIDTHS[0]
+    # sul Mac il contenuto chiede qualche punto più del minimo, e il pannello lo segue
+    mac = sys.platform == "darwin"
+    low = max(LEFT_WIDTHS[1], w.develop.left_panel.open_minimum()) if mac else LEFT_WIDTHS[1]
+    start = max(RIGHT_WIDTHS[0], w.develop.right_panel.open_minimum()) if mac else RIGHT_WIDTHS[0]
+    assert left == low <= LEFT_WIDTHS[1] + 10 and right == start <= RIGHT_WIDTHS[0] + 10
     assert w.develop.left_panel.is_open and w.develop.right_panel.is_open
     w.close()
 
@@ -284,7 +289,7 @@ def test_settings_seven_pages_and_shortcuts_from_help(app, settings, monkeypatch
     assert [dialog.nav.item(i).text() for i in range(dialog.nav.count())] == [
         "General", "Appearance", "Develop", "Import and export", "Catalog and data", "Keyboard Shortcuts",
         "Advanced", "About"]  # Avanzate (motore di calcolo)
-    assert len(PAGES) == dialog.stack.count() == 8
+    assert len(PAGES) == 8 and len(dialog.pages) == dialog.stack.count()
     # nessun comando finto: ogni pulsante e casella della finestra è attivo
     from PySide6.QtWidgets import QAbstractButton
     assert all(b.isEnabled() for b in dialog.findChildren(QAbstractButton))

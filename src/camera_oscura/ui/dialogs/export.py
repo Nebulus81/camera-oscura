@@ -780,9 +780,9 @@ class ExportDialog(QDialog):
     def file_name_message(self, code: str) -> str:
         return {
             ERR_UNKNOWN_PLACEHOLDER: self.tr("Unknown placeholder: use {name}, {roll} or {n}."),
-            ERR_FILE_NAME_TOO_LONG: self.tr("This name is too long for Windows."),
-        }.get(code, self.tr('Windows does not accept this name (characters like < > : " / \\ | ? * '
-                            'or names like CON, NUL).'))
+            ERR_FILE_NAME_TOO_LONG: self.tr("This name is too long."),
+        }.get(code, self.tr('This name cannot be used: characters like < > : " / \\ | ? * '
+                            'and names like CON or NUL do not work on Windows.'))
 
     def jpeg_wanted(self) -> bool:
         return self.main_format() == FORMAT_JPEG or self.also_jpeg.isChecked()

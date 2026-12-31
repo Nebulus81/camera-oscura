@@ -11,6 +11,7 @@ Errori voluti: entrate e uscite a 20-30 ms, pulsanti spenti o già accesi, fines
 data non valida nel pannello. Piattaforma offscreen."""
 
 import os
+import sys
 import time
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -400,7 +401,7 @@ def test_develop_view_plate_floats_above_the_background(app, settings, size):
     preview.positive = QImage(300, 200, QImage.Format_RGB888)  # una foto qualsiasi per la geometria
     assert preview.image_rect().bottom() < geometry.top()  # la foto non va mai sotto il pannellino
     preview.positive = None
-    if size[0] >= 1440:
+    if size[0] >= (1500 if sys.platform == "darwin" else 1440):  # sul Mac chiede qualche punto in più
         assert not plate.compact
     w.close()
 

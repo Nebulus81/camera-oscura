@@ -27,7 +27,7 @@ from camera_oscura.core.geometry.detection import (
 )
 from camera_oscura.core.raw_io import load_linear
 
-CINESTILL = Path(__file__).parent.parent / "test_data" / "cinestill_samples"
+SAMPLES = Path(__file__).parent.parent / "test_data" / "sample_scans"
 
 
 def _data() -> dict:
@@ -112,14 +112,14 @@ def test_35mm_just_inside_and_just_outside_the_tolerance(vertical):
     assert not _credible(1.5 * 1.056, vertical)  # appena fuori dal 3:2
     # tra 3:2 (fino a 1,5825) e 6x12 (da 1,89) nessun formato vero
     assert not _credible(1.60, vertical)
-    assert not _credible(1.757, vertical)  # CineStill 10: fascia senza il fondo
+    assert not _credible(1.757, vertical)  # una fascia della foto, senza il fondo
 
 
 @pytest.mark.parametrize("aspect, ok", [
     (2.708 * 0.946, True), (2.708 * 1.054, True),  # XPan ai due estremi
     (3.0 * 1.054, True), (3.0 * 0.946, True),  # 6x17 ai due estremi
     (3.0 * 1.056, False),  # appena fuori dal 6x17
-    (3.175, False),  # CineStill 01: fascia di 3,2:1 (5,8% dal 6x17)
+    (3.175, False),  # una fascia di 3,2:1 (5,8% dal 6x17)
     (2.0 * 1.054, True), (2.0 * 1.056, False),  # 6x12
     (2.4, False),  # tra 6x12 e XPan
 ])
@@ -130,7 +130,7 @@ def test_panoramic_formats_are_never_blocked(aspect, ok):
 
 @pytest.mark.parametrize("aspect, ok", [
     (1.0, True), (1.054, True), (1.057, False),  # 6x6
-    (1.124, False),  # CineStill 11: tra 6x6 e 4x5
+    (1.124, False),  # tra 6x6 e 4x5
     (1.25, True), (1.333, True), (1.349, True),  # 4x5 / 6x7, mezzo formato, 6x4,5
 ])
 def test_square_and_medium_formats(aspect, ok):
@@ -144,7 +144,7 @@ def test_square_and_medium_formats(aspect, ok):
 def test_crop_keeping_too_little_film_is_refused(vertical):
     assert _credible(1.0, vertical, kept=0.41)
     assert not _credible(1.0, vertical, kept=0.39)
-    assert not _credible(1.5, vertical, kept=0.27)  # CineStill 13: quadrato dentro la foto
+    assert not _credible(1.5, vertical, kept=0.27)  # un quadrato dentro la foto
 
 
 def test_no_visible_film_is_not_credible():
@@ -250,7 +250,7 @@ def test_switch_off_keeps_the_whole_scan(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# File veri (fuori dal repository): DNG di esempio CineStill
+# File veri (fuori dal repository): scansioni di esempio in DNG
 # ---------------------------------------------------------------------------
 def _detect(path: Path) -> FrameDetection:
     image = load_linear(path, half_size=True)
@@ -259,7 +259,7 @@ def _detect(path: Path) -> FrameDetection:
 
 
 @pytest.mark.slow
-@pytest.mark.skipif(not CINESTILL.exists(), reason="DNG di esempio CineStill non presenti")
+@pytest.mark.skipif(not SAMPLES.exists(), reason="scansioni di esempio non presenti")
 @pytest.mark.parametrize("number, rejected, second", [
     ("01", True, False),  # fascia di 3,2:1: proporzioni; il secondo ritrova la fascia
     ("09", False, False),  # limite noto: ritaglio sbagliato con proporzioni e pellicola plausibili
@@ -267,33 +267,33 @@ def _detect(path: Path) -> FrameDetection:
     ("13", True, False),  # quadrato che tiene il 27% della pellicola; il secondo è 2,45:1
     ("03", False, False), ("05", False, False), ("07", False, False),  # ritagli giusti
 ])
-def test_cinestill_samples(number, rejected, second):
+def test_sample_scans(number, rejected, second):
     """Con il file dei dati vero (secondo tentativo acceso)."""
-    detection = _detect(CINESTILL / f"LightSource-Test-{number}-SpectraCOLOR_COOL.dng")
+    detection = _detect(SAMPLES / f"scan_{number}.dng")
     assert detection.crop_rejected is rejected and detection.second_attempt is second
     assert (WARN_CROP_REJECTED in detection.warnings()) is rejected
     assert (WARN_SECOND_ATTEMPT in detection.warnings()) is second
 
 
 @pytest.mark.slow
-@pytest.mark.skipif(not CINESTILL.exists(), reason="DNG di esempio CineStill non presenti")
+@pytest.mark.skipif(not SAMPLES.exists(), reason="scansioni di esempio non presenti")
 @pytest.mark.parametrize("name, second", [
-    ("LightSource-Test-11-SpectraCOLOR_COOL.dng", True),  # trova il fotogramma intero (giusto)
-    ("PARI/LightSource-Test-10-HighCRI_WHITE.dng", True),  # SBAGLIATO: taglia il 6% in basso
-    ("LightSource-Test-01-SpectraCOLOR_COOL.dng", False),  # stessa fascia: scansione intera
-    ("LightSource-Test-13-SpectraCOLOR_COOL.dng", False),  # 2,45:1: scansione intera
+    ("scan_11.dng", True),  # trova il fotogramma intero (giusto)
+    ("scan_10.dng", True),  # limite noto: taglia il 6% in basso
+    ("scan_01.dng", False),  # stessa fascia: scansione intera
+    ("scan_13.dng", False),  # 2,45:1: scansione intera
 ])
-def test_cinestill_second_attempt(monkeypatch, name, second):
+def test_second_attempt_on_the_sample_scans(monkeypatch, name, second):
     """Acceso: 11 e 10 dal secondo tentativo; spento (errore voluto): scansione intera per tutti."""
     import dataclasses
 
     from camera_oscura.core.geometry import detection as det
 
-    detection = _detect(CINESTILL / name)
+    detection = _detect(SAMPLES / name)
     assert detection.second_attempt is second and detection.crop_rejected is not second
     real = geometry_defaults()
     monkeypatch.setattr(det, "geometry_defaults", lambda: dataclasses.replace(real, second_attempt=False))
-    detection = _detect(CINESTILL / name)
+    detection = _detect(SAMPLES / name)
     assert detection.crop_rejected and not detection.second_attempt
 
 

@@ -418,9 +418,10 @@ class MainWindow(QMainWindow):
         m.aboutToShow.connect(self._update_remove_frames)
         add(m, "export", self.tr("Export…"), "Ctrl+Shift+E", self.export if self.catalog is not None else None)
         m.addSeparator()
-        add(m, "settings", self.tr("Settings…"), "Ctrl+,", self.open_settings)
+        # `setMenuRole`: sul Mac queste voci vanno nel menu dell'app, altrove non cambia nulla
+        add(m, "settings", self.tr("Settings…"), "Ctrl+,", self.open_settings).setMenuRole(QAction.PreferencesRole)
         m.addSeparator()
-        add(m, "quit", self.tr("Quit"), QKeySequence.Quit, self.close)
+        add(m, "quit", self.tr("Quit"), QKeySequence.Quit, self.close).setMenuRole(QAction.QuitRole)
 
         m = bar.addMenu(self.tr("&Edit"))
         add(m, "undo", self.tr("Undo"), QKeySequence.Undo, lambda: self.develop.undo())
@@ -482,7 +483,7 @@ class MainWindow(QMainWindow):
         self.help_menu = m = bar.addMenu(self.tr("&Help"))
         add(m, "shortcuts", self.tr("Keyboard Shortcuts"), "Ctrl+/", lambda: self.open_settings("shortcuts"))
         m.addSeparator()
-        add(m, "about", self.tr("About Camera Oscura"), None, self.show_about)
+        add(m, "about", self.tr("About Camera Oscura"), None, self.show_about).setMenuRole(QAction.AboutRole)
 
     # ------------------------------------------------------------------ barra superiore
 

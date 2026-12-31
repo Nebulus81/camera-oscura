@@ -6,6 +6,7 @@ Ogni test ha l'errore voluto che deve vedere. Piattaforma offscreen."""
 from __future__ import annotations
 
 import os
+import sys
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -102,6 +103,9 @@ def test_about_links(app, window, errors, monkeypatch):
 
 
 # --------------------------------------------------------------------------- 3. schermi stretti
+# Lo schermo più stretto da provare: 1366 × 768 al 125% su Windows; sul Mac 1280 punti (13 pollici)
+NARROW_WIDTH = 1280 if sys.platform == "darwin" else 1093
+
 NARROW_SCRIPT = r'''
 import json, os, sys, tempfile, time
 from PySide6.QtCore import QSettings
@@ -138,13 +142,12 @@ print("RESULT" + json.dumps(out))
 '''
 
 
-def _narrow(tmp_path, lang: str, width: int = 1093, height: int = 576, script: str = NARROW_SCRIPT,
+def _narrow(tmp_path, lang: str, width: int = NARROW_WIDTH, height: int = 576, script: str = NARROW_SCRIPT,
             args: list[str] | None = None) -> dict:
     """La finestra in un processo con uno schermo finto (offscreen) di width × height px logici:
     1366 × 768 al 125% meno la barra di Windows = 1093 × 576."""
     import json
     import subprocess
-    import sys
     screen = tmp_path / "screen.json"
     screen.write_text(json.dumps({"screens": [{"name": "s", "x": 0, "y": 0, "width": width, "height": height,
                                                "logicalDpi": 96, "logicalBaseDpi": 96, "dpr": 1.25}]}))
@@ -192,9 +195,9 @@ from camera_oscura.ui import app as app_module, motion
 from camera_oscura.ui.main_window import DEVELOP, LIBRARY, MainWindow
 page_name, mode, anim = sys.argv[1], sys.argv[2], sys.argv[3] == "anim"
 folder = Path(tempfile.mkdtemp())
-# un nome di scansione lungo e senza spazi (come i file di prova delle sorgenti di luce)
+# un nome di scansione lungo e senza spazi
 (folder / "s1").mkdir()
-long_name = "LightSource-Test-09-SpectraCOLOR_COOL-extra-long-name.DNG"
+long_name = "SampleScans-Roll-09-LongestNAMES_EVER-extra-long-name.DNG"
 for name in (long_name, "B.DNG"):
     (folder / "s1" / name).write_bytes(b"x" * 100)
 prefs = QSettings(str(folder / "p.ini"), QSettings.IniFormat)

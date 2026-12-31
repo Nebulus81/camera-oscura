@@ -1104,3 +1104,21 @@ def test_raw_moved_while_moving_sliders(app, window, tmp_path, errors):
     assert not develop.panel.slider_sections["basic"].body.isEnabled()
     window.actions["next"].trigger()
     assert _preview_done(app, develop) and develop.preview.left is not None  # scan_04: negativo c'è
+
+
+# --------------------------------------------------------------------------- base di una sessione sbagliata
+def test_roll_levels_are_shown_as_off_where_they_do_not_apply(window, tmp_path, errors):
+    """Il fotogramma di una sessione con la base sbagliata usa i propri livelli: la spunta "Livelli del
+    rullino" si vede spenta e non si tocca; la scelta salvata resta. Sugli altri la spunta funziona."""
+    roll_id = _fake_roll(window, tmp_path)
+    (session,) = window.catalog.roll_data(roll_id)["sessions"]
+    data = {"measures_version": 2, "roll": {"levels": {}, "used": ["A"]}}
+    window.show_module(DEVELOP)
+    develop, row = window.develop, window.develop.panel.conversion_rows["use_roll_levels"]
+    for own_levels, on in (([session], False), (["altra"], True), (None, True)):  # None = misure senza la voce
+        extra = {} if own_levels is None else {"own_levels": own_levels}
+        window.catalog.thumbnails.write_measures(roll_id, {**data, **extra})
+        develop.panel.set_settings(develop.edit, develop._frame_info())
+        assert (row.box.isChecked(), row.box.isEnabled()) == (on, on)
+        assert row.value_label.text() == ("1 of 2 frames" if on else "none")
+        assert develop.edit.use_roll_levels

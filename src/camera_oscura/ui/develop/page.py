@@ -1499,7 +1499,8 @@ class DevelopPage(QWidget):
         if frame.session in measures.get("flats_used", []) and session.get("flat"):
             info["flat"] = Path(str(session["flat"])).name
         roll = measures.get("roll", {})
-        if roll.get("levels") is not None:
+        # Base della sessione sbagliata: i livelli del rullino non valgono per questa foto
+        if roll.get("levels") is not None and frame.session not in measures.get("own_levels", ()):
             total = len(self.frames)
             info["roll_levels"] = (self.tr("{0} of 1 frame") if total == 1 else self.tr("{0} of {1} frames")).format(
                 len(roll.get("used", [])), total)

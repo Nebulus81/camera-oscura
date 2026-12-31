@@ -1,0 +1,63 @@
+# Costruisce il pacchetto per Mac (.dmg, Apple Silicon). Si avvia solo a mano (Actions › Build Mac
+# package › Run workflow). Nessun segreto e nessun permesso di scrittura: il .dmg si scarica dalla
+# pagina dell'esecuzione e si firma con minisign altrove.
+name: Build Mac package
+
+on:
+  workflow_dispatch:
+    inputs:
+      tests:
+        description: Run the fast tests first
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      # azioni fissate al commit: un'etichetta spostata non cambia ciò che gira qui
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.14.11"
+      - name: Install the pinned libraries
+        run: |
+          python -m pip install --disable-pip-version-check -r packaging/requirements-mac.txt
+          python -m pip install --disable-pip-version-check --no-deps --no-build-isolation -e .
+      - name: Fast tests
+        if: ${{ inputs.tests }}
+        run: python -m pytest -q -m "not slow" -n 3 --dist loadfile
+      - name: Build the app and the disk image
+        if: ${{ !cancelled() }}  # anche con test falliti: una sola esecuzione mostra tutti gli errori
+        run: python packaging/build_mac.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: macOS-arm64
+          path: release/*.dmg
+          if-no-files-found: error
+          retention-days: 5
+
+  # Il .dmg parte sul macOS più vecchio che promettiamo (MINIMUM_MACOS in build_mac.py)
+  start-on-oldest-macos:
+    needs: build
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: macOS-arm64
+          path: release
+      - name: Start the app from the disk image
+        run: |
+          hdiutil attach -nobrowse -readonly -mountpoint /tmp/camera release/*.dmg
+          python3 packaging/build_mac.py --start "/tmp/camera/Camera Oscura.app"
+          hdiutil detach /tmp/camera

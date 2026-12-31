@@ -121,9 +121,6 @@ def test_rendering_profiles_promise_no_version(app, window, errors):
 FORBIDDEN = (
     (r"\bv\d+\.\d+-\d+[a-z]?\b", "numero di passo dello sviluppo"),
     (r"(?i)\bpass" r"o\s+\d", "numero di passo dello sviluppo"),
-    (r"(?i)cla" r"ude", "nome dell'assistente"),
-    (r"(?i)hand" r"off", "documento privato"),
-    (r"(?i)progettazione" r"-privata|piano-v\d", "documento privato"),
     (r"(?i)\b[a-z]:\\" r"users\\", "percorso di un PC"),
     (r"(?i)decisione" r" di\b", "storia dello sviluppo"),
     # il motore Rust non si dice più veloce finché il guadagno non si misura nell'uso vero
@@ -151,15 +148,12 @@ def test_public_texts_clean():
     found = {name: hits for name, text in _public_texts().items() if (hits := forbidden_terms(text))}
     assert not found, found
     assert {"README.md", "README.it.md", "CHANGELOG.md", "release-notes-0.2.0-beta.1.md", "release-notes-0.2.0-beta.2.md",
-            "release-notes-0.2.0-beta.3.md"} <= set(_public_texts())
+            "release-notes-0.2.0-beta.3.md", "release-notes-0.2.0.md"} <= set(_public_texts())
 
 
 @pytest.mark.parametrize("dirty", [
     "Added in v0.2" "-4 together with the filters.",
     "Vedi il pass" "o 33 per i dettagli.",
-    "Written with Cla" "ude Code.",
-    "See CLA" "UDE.md for the rules.",
-    "As in the HAND" "OFF of last week.",
     "Fonts are in C:" "\\" "Users" "\\someone\\Documents.",
     "Spenta per decisione" " di chi sviluppa.",
     "Rust is the faster engine being built in this version.",

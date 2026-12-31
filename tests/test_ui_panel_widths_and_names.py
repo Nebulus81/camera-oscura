@@ -5,6 +5,8 @@ decimale. Errori voluti. Piattaforma offscreen, nessun file vero."""
 
 from __future__ import annotations
 
+import sys
+
 import pytest
 from PySide6.QtCore import QPoint, QSettings, Qt, QTimer
 from PySide6.QtTest import QTest
@@ -104,6 +106,8 @@ def _library(app, window, tmp_path, width: int):
 
 def _shape(app, lib):
     _wait(app, lambda: False, 0.15)
+    for _ in range(10):  # su una macchina lenta 0,15 s sono un solo giro: la disposizione arriva al dopo
+        app.processEvents()
     seg = lib.filters.button(0).parentWidget()
     picker = lib.window().roll_picker
     return (seg.geometry().getRect(), [b.width() for b in lib.filters.buttons()],
@@ -116,7 +120,8 @@ def test_filters_compact_each_as_wide_as_its_text(app, window, tmp_path, errors)
     margins = {b.width() - b.fontMetrics().horizontalAdvance(reserve)
                for b, (_n, _f, reserve) in zip(lib.filters.buttons(), lib._filter_texts)}
     assert len(set(widths)) > 1  # non tutti larghi come il più largo
-    assert len(margins) == 1, margins  # lo stesso margine attorno a ogni scritta
+    # lo stesso margine attorno a ogni scritta (sul Mac l'arrotondamento può dare 1 punto)
+    assert max(margins) - min(margins) <= (1 if sys.platform == "darwin" else 0), margins
     for button in lib.filters.buttons():
         assert button.width() >= button.fontMetrics().horizontalAdvance(button.text())
 

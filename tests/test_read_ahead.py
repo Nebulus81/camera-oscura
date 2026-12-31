@@ -56,16 +56,16 @@ def _no_reader_thread_left():
 def test_same_images_in_order_and_overlapped(reads):
     paths = [Path(f"scan_{k}.CR3") for k in range(5)]
     with ReadAhead(paths, half_size=True) as scans:
-        got = []
+        got, asked = [], []
         for k in range(5):
+            asked.append(time.perf_counter())
             image = scans.result(k)
             time.sleep(0.05)  # il "calcolo" sull'attuale: la successiva si legge intanto
             got.append(float(image.pixels[0, 0, 0]))
     assert got == [0.0, 1.0, 2.0, 3.0, 4.0]
     starts = {name: t for kind, name, t in reads.log if kind == "inizio"}
-    ends = {name: t for kind, name, t in reads.log if kind == "fine"}
     # la lettura della 2 parte prima che finisca il calcolo sulla 1 (cioè prima della sua richiesta)
-    assert starts["scan_2.CR3"] < ends["scan_1.CR3"] + 0.05
+    assert starts["scan_2.CR3"] < asked[2]
     assert reads.peak == 1  # una lettura alla volta: al più una scansione in più in memoria
     _no_reader_thread_left()
 

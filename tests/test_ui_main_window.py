@@ -15,8 +15,8 @@ from camera_oscura.ui.dialogs.settings import SettingsDialog
 from camera_oscura.ui.main_window import DEVELOP, LIBRARY, THEME_KEY, MainWindow
 from camera_oscura.ui.themes import theme as th
 
-MOCKUP_CSS = Path(__file__).parents[1] / "docs" / "design" / "mockup" / "mockup.css"
-PROVINO_CSS = Path(__file__).parents[1] / "docs" / "design" / "mockup" / "provino.css"
+MOCKUP_CSS = Path(__file__).parents[1] / "docs" / "design" / "theme-reference" / "mockup.css"
+PROVINO_CSS = Path(__file__).parents[1] / "docs" / "design" / "theme-reference" / "provino.css"
 
 
 @pytest.fixture(scope="module")
@@ -46,8 +46,8 @@ def _mockup_tokens(css_class: str, css: Path = MOCKUP_CSS) -> dict[str, str]:
             for name, value in re.findall(r"--([\w-]+):(#[0-9a-fA-F]{6})", block)}
 
 
-# Due confronti separati: i 21 colori di partenza vengono da docs/design/mockup/mockup.css,
-# i 7 per il contrasto dell'interfaccia "Provino" da docs/design/mockup/provino.css.
+# Due confronti separati: i 21 colori di partenza vengono da docs/design/theme-reference/mockup.css,
+# i 7 per il contrasto dell'interfaccia "Provino" da docs/design/theme-reference/provino.css.
 NEW_TOKENS = ("edge", "ok_text", "hover_bg", "hover_ink", "paper", "neutral", "film_accent")
 
 

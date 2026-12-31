@@ -41,6 +41,9 @@ Come si calcolano i livelli
    - i fotogrammi con pixel più chiari della base (oltre 0,1 di densità): la pellicola non
      può essere più chiara della base, quindi nel ritaglio c'è altro (fori, luce diretta).
    I fotogrammi non trovati (pellicola vuota) non arrivano nemmeno qui.
+   Se TUTTI i fotogrammi trovati di una sessione sono più chiari della sua base, è sbagliata la
+   base: le densità di quella sessione non si confrontano con le altre, quindi i livelli del
+   rullino non valgono per lei e ogni sua foto usa i propri (`sessions_with_wrong_base`).
 
 Esposizione di base
 ------------------------------
@@ -57,7 +60,7 @@ fotogramma di prima.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -91,6 +94,7 @@ EXCLUDED_BRIGHTER_THAN_BASE = "brighter_than_base"
 WARN_NO_FRAMES = "roll_no_frames"  # nessun fotogramma utile: livelli per fotogramma
 WARN_BAD_AXIS = "roll_bad_axis"  # retta dei grigi assurda: livelli per fotogramma
 WARN_SINGLE_WHITE = "roll_white_single_frame"  # il bianco lo decide un solo fotogramma
+WARN_OWN_LEVELS = "session_own_levels"  # base della sessione sbagliata: livelli per fotogramma
 
 Triple = tuple[float, float, float]
 
@@ -219,15 +223,34 @@ def median_density(divided: np.ndarray) -> Triple:
     return (float(median[0]), float(median[1]), float(median[2]))
 
 
-def analyze_roll(frames: Mapping[str, FrameStats]) -> RollAnalysis:
-    """Livelli comuni del rullino dalle misure dei suoi fotogrammi (nome -> misure)."""
+def brighter_than_base(stats: FrameStats) -> bool:
+    return min(stats.black) < BRIGHTER_THAN_BASE
+
+
+def sessions_with_wrong_base(frames: Mapping[str, FrameStats], sessions: Mapping[str, str],
+                             cropped_by_hand: Collection[str] = ()) -> frozenset[str]:
+    """Le sessioni in cui tutti i fotogrammi misurati sono più chiari della base (`sessions`:
+    fotogramma -> sessione). Un fotogramma ritagliato a mano non fa da giudice se ce ne sono di
+    trovati dall'app: un ritaglio stretto su una zona densa sembra valido con qualunque base."""
+    wrong = set()
+    for session in {sessions[n] for n in frames}:
+        members = [n for n in frames if sessions[n] == session]
+        judges = [n for n in members if n not in cropped_by_hand] or members
+        if all(brighter_than_base(frames[n]) for n in judges):
+            wrong.add(session)
+    return frozenset(wrong)
+
+
+def analyze_roll(frames: Mapping[str, FrameStats], wrong_base: Collection[str] = ()) -> RollAnalysis:
+    """Livelli comuni del rullino dalle misure dei suoi fotogrammi (nome -> misure).
+    `wrong_base`: i fotogrammi delle sessioni con la base sbagliata, da non usare."""
     excluded: dict[str, str] = {}
     if frames:
         median_base = float(np.median([s.base_green for s in frames.values()]))
     for name, stats in frames.items():
         if np.log2(max(stats.base_green, 1e-9) / median_base) < -UNDEREXPOSED_STOPS:
             excluded[name] = EXCLUDED_UNDEREXPOSED
-        elif min(stats.black) < BRIGHTER_THAN_BASE:
+        elif name in wrong_base or brighter_than_base(stats):
             excluded[name] = EXCLUDED_BRIGHTER_THAN_BASE
     used = [n for n in frames if n not in excluded]
     if not used:

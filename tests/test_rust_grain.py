@@ -8,6 +8,8 @@ dell'arrotondamento, subnormali, limiti; tutti i 2^32 valori nel test lento); gl
 
 from __future__ import annotations
 
+import platform
+
 import numpy as np
 import pytest
 from render_reference import sample_profile
@@ -271,6 +273,7 @@ def test_exp_identical_to_numpy_on_every_float32(avx2_exp, rust):
                 pytest.fail(f"exp diverso per {hex(int(x.view(np.uint32)[i]))}: numpy {hex(int(ref[i]))}, Rust {hex(int(got[i]))}")
 
 
+@pytest.mark.skipif(platform.machine() not in ("AMD64", "x86_64"), reason="istruzioni dei processori Intel e AMD")
 @pytest.mark.parametrize("path", [{"current": "baseline(X86_V2)", "available": "baseline(X86_V2)"},
                                   {"current": "X86_V4", "available": "X86_V4 X86_V3 baseline(X86_V2)"}],
                          ids=["no_avx2", "avx512"])

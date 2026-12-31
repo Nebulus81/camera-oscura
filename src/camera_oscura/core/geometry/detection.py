@@ -584,8 +584,8 @@ def _crop_is_credible(maps: _Maps, corners: np.ndarray, defaults: GeometryDefaul
 
 def _second_candidate(maps: _Maps):
     """Secondo tentativo: il fotogramma dalla prima all'ultima colonna e riga di
-    immagine, scavalcando le zone uniformi della foto prese per strisce di base (la causa dei
-    ritagli scartati sui CineStill 01, 10, 11, 13). Stesso formato di _find_frame, o None."""
+    immagine, scavalcando le zone uniformi della foto prese per strisce di base, la causa più
+    comune dei ritagli scartati. Stesso formato di _find_frame, o None."""
     runs = _find_runs(maps, whole=True)
     if runs is None:
         return None

@@ -125,7 +125,8 @@ def create_app(argv: list[str]) -> QApplication:
     app.setApplicationName("Camera Oscura")
     app.setStyle("Fusion")  # lo stile nativo di Windows ignora i colori del tema
     load_fonts()
-    app.setWindowIcon(QIcon(str(APP_ICON)))  # finestra e barra delle applicazioni; se manca, quella di Qt
+    if not (sys.platform == "darwin" and getattr(sys, "frozen", False)):  # lì vale quella della .app (margini del Mac)
+        app.setWindowIcon(QIcon(str(APP_ICON)))  # finestra e barra delle applicazioni; se manca, quella di Qt
     font = QFont(FONT_TEXT)
     font.setPixelSize(13)
     app.setFont(font)

@@ -30,6 +30,7 @@ from camera_oscura.core.controls import GEOMETRY_SLIDERS
 from camera_oscura.core.geometry.manual_crop import MAX_CROP_ANGLE, ManualCrop
 from camera_oscura.ui.develop.crop_lines import ICON_SIZE, LINE_KEYS, TURNS, composition, line_names
 from camera_oscura.ui.develop.panels import format_value
+from camera_oscura.ui.keys import native_keys
 from camera_oscura.ui.themes.theme import FONT_TEXT, svg_icon
 
 # Proporzioni bloccate: lato lungo / lato corto (None = quelle del ritaglio automatico, o nessuna)
@@ -177,8 +178,8 @@ class CropView(QWidget):
         self.lines.setSizeAdjustPolicy(QComboBox.AdjustToContents)  # le voci cambiano dalle Impostazioni
         self.lines.view().setSpacing(2)  # le icone sono alte quasi quanto una riga
         self.lines.setAccessibleName(self.tr("Composition lines"))
-        self.lines.setToolTip(self.tr("Lines to compose the photo. O: the next ones. "
-                                      "Shift+O: turns the triangles or the spiral"))
+        self.lines.setToolTip(native_keys(self.tr("Lines to compose the photo. O: the next ones. "
+                                                  "Shift+O: turns the triangles or the spiral")))
         self.lines.activated.connect(self._line_chosen)
         row.addWidget(self.lines)
         cancel, done = self.cancel_button, self.done_button = QPushButton(), QPushButton()  # nomi in _place_plate

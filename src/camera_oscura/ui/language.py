@@ -11,6 +11,8 @@ Regole:
 
 from __future__ import annotations
 
+import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -25,12 +27,26 @@ LANGUAGE_NAMES = {ITALIAN: "Italiano", ENGLISH: "English"}
 TRANSLATIONS = Path(__file__).resolve().parent.parent / "resources" / "translations"
 
 
+def _mac_language() -> str:
+    """La prima lingua scelta nelle Impostazioni di Sistema del Mac ("it-IT"), "" se non si legge.
+    Un'app avviata dal Finder non ha `LANG`, e senza Qt risponde "C" anche su un Mac in italiano."""
+    try:
+        out = subprocess.run(["/usr/bin/defaults", "read", "-g", "AppleLanguages"],
+                             capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    found = re.search(r"[A-Za-z][\w-]*", out)  # l'elenco: ( "it-IT", "en-GB" )
+    return found.group(0) if found else ""
+
+
 def system_language(locale: QLocale | None = None) -> str:
     """La lingua di Windows ridotta a quelle dell'app: italiano o, per tutte le altre, inglese.
     Conta la lingua dei MENU di Windows (uiLanguages), non il formato regionale di date e numeri
     (language()): Windows in inglese con il formato "Italia" resta in inglese."""
-    locale = locale or QLocale.system()
-    first = next(iter(locale.uiLanguages()), locale.name())
+    first = _mac_language() if locale is None and sys.platform == "darwin" else ""
+    if not first:
+        locale = locale or QLocale.system()
+        first = next(iter(locale.uiLanguages()), locale.name())
     return ITALIAN if first.lower().startswith("it") else ENGLISH
 
 

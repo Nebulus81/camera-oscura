@@ -13,6 +13,7 @@ Esporta e lo Sviluppo leggono quello che si sceglie qui, e viceversa.
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 from PySide6.QtCore import QT_TRANSLATE_NOOP, QCoreApplication, QSize, Qt, QUrl
@@ -50,7 +51,7 @@ def tips_on(prefs) -> bool:
 # elenco completo in THIRD_PARTY_NOTICES.md)
 LICENSES = (
     ("Camera Oscura", "GPL-3.0-or-later"),
-    (QT_TRANSLATE_NOOP("SettingsDialog", "Design (mockups, icon, film frame)"), "CC BY-NC-ND 4.0"),
+    (QT_TRANSLATE_NOOP("SettingsDialog", "Design (icon, film frame)"), "CC BY-NC-ND 4.0"),
     ("Fraunces, IBM Plex Sans, IBM Plex Mono", "SIL Open Font License 1.1"),
     ("Archivo, Chakra Petch, Michroma, Oxanium, Saira", "SIL Open Font License 1.1"),
     ("Python", "PSF License 2.0"),
@@ -201,7 +202,9 @@ class SettingsDialog(QDialog):
         builders = {PAGE_GENERAL: self._general, PAGE_APPEARANCE: self._appearance, PAGE_DEVELOP: self._develop,
                     PAGE_FILES: self._files, PAGE_CATALOG: self._catalog, PAGE_SHORTCUTS: self._shortcuts,
                     PAGE_ADVANCED: self._advanced, PAGE_ABOUT: self._about}
-        for page in PAGES:
+        # Sul Mac il motore è uno solo (Rust non c'è): niente pagina per sceglierlo
+        self.pages = tuple(p for p in PAGES if p != PAGE_ADVANCED or sys.platform != "darwin")
+        for page in self.pages:
             item = QListWidgetItem(names[page])
             item.setSizeHint(QSize(0, 36))
             item.setData(Qt.UserRole, page)
@@ -236,10 +239,10 @@ class SettingsDialog(QDialog):
         self._show_theme(window.theme_id)
 
     def open_page(self, page: str) -> None:
-        self.nav.setCurrentRow(PAGES.index(page))
+        self.nav.setCurrentRow(self.pages.index(page))
 
     def current_page(self) -> str:
-        return PAGES[self.nav.currentRow()]
+        return self.pages[self.nav.currentRow()]
 
     # ------------------------------------------------------------------ righe
 
@@ -461,9 +464,9 @@ class SettingsDialog(QDialog):
             box.setChecked(key in lines)
             box.toggled.connect(self._crop_lines_toggled)
             grid.addWidget(box, index // 3, index % 3)
-        self._row(layout, self.tr("Composition lines"), table, hint=self.tr(
+        self._row(layout, self.tr("Composition lines"), table, hint=native_keys(self.tr(
             "The lines in the menu of the crop bar and under the O key. Shift+O turns the triangles or the "
-            "spiral. At least one stays on."))
+            "spiral. At least one stays on.")))
 
     def _crop_lines_toggled(self) -> None:
         chosen = [key for key, box in self.crop_lines.items() if box.isChecked()]
@@ -667,7 +670,7 @@ class SettingsDialog(QDialog):
                 (self.tr("Show / hide the side panels (on the preview or the contact sheet)"), ("Tab",)),
                 (self.tr("Zoom the preview where the mouse is (6% … 1600%)"), ("Ctrl", self.tr("wheel"))),
                 (self.tr("Move the zoomed photo"), (self.tr("drag"),)),
-                (self.tr("Redo (also the Windows standard)"), ("Ctrl", "Y")),
+                *([] if sys.platform == "darwin" else [(self.tr("Redo (also the Windows standard)"), ("Ctrl", "Y"))]),
                 (self.tr("Leave a view mode (before, compare, zoom, lights, full screen)"), ("Esc",)),
                 (self.tr("Crop: move it (Shift: larger steps)"), ("←", "→", "↑", "↓")),
                 (self.tr("Crop: move the right / bottom side"), ("Ctrl", "←", "→", "↑", "↓")),
@@ -675,7 +678,7 @@ class SettingsDialog(QDialog):
                 (self.tr("Crop: turn the triangles or the spiral"), (self.tr("Shift"), "O")),
                 (self.tr("Crop: confirm / cancel"), (self.tr("Enter"), "Esc")),
                 (self.tr("Rename the roll"), ("F2",)),
-                (self.tr("Remove the roll from the catalog"), (self.tr("Del"),)),
+                (self.tr("Remove the roll from the catalog"), ("⌫" if sys.platform == "darwin" else self.tr("Del"),)),
                 (self.tr("Move the compare divider"), (self.tr("Shift"), "←", "→")),
                 (self.tr("Slider: one step / ten steps"), ("←", "→", self.tr("PgUp"), self.tr("PgDn"))),
                 (self.tr("Slider back to its start"), (self.tr("Backspace"),)),
@@ -691,20 +694,20 @@ class SettingsDialog(QDialog):
         row.setObjectName("dottedRow")
         line = QHBoxLayout(row)
         line.setContentsMargins(0, 4, 0, 4)
-        label = QLabel(text)
+        label = QLabel(native_keys(text))
         label.setObjectName("settingsKey")
         line.addWidget(label, 1)
         line.addWidget(_keys(*map(native_keys, keys)))
         layout.addWidget(row)
 
     def _advanced(self, layout: QVBoxLayout) -> None:
-        """Motore di calcolo, per chi prova la beta. L'opzione Rust resta cliccabile
+        """Motore di calcolo (non sul Mac). L'opzione Rust resta cliccabile
         anche se il modulo manca: lo stato scritto sotto spiega perché si usa Python (una voce
         spenta non prende il focus e non dice il motivo)."""
         from camera_oscura.core import native
         layout.addWidget(card_title(self.tr("Calculation engine")))
         self.engine = self._segment(layout, self.tr("Engine"), ENGINE_KEY, [
-            (native.ENGINE_PYTHON, "Python"), (native.ENGINE_RUST, self.tr("Rust (test)"))], native.ENGINE_PYTHON)
+            (native.ENGINE_PYTHON, "Python"), (native.ENGINE_RUST, self.tr("Rust (optional)"))], native.ENGINE_PYTHON)
         self.engine_status = _hint(self._engine_status(native.current()))
         self.engine_status.setObjectName("engineStatus")
         for button in self.engine.buttons():
@@ -715,9 +718,8 @@ class SettingsDialog(QDialog):
         layout.addWidget(self.engine_note)
         self.engine.idClicked.connect(self._engine_changed)
         layout.addWidget(_hint(self.tr(
-            "For those trying the beta. Python is the usual engine. Rust is the new engine being built in "
-            "this version: it does only the parts already confirmed identical to Python, and if something goes "
-            "wrong Camera Oscura goes back to Python on its own.")))
+            "Python is the usual engine. Rust is optional: it does only the parts confirmed identical "
+            "to Python, and if something goes wrong Camera Oscura goes back to Python on its own.")))
 
     def _engine_status(self, engine) -> str:
         """Motore in uso e disponibilità di Rust; se Rust non si può usare, solo il motivo (che

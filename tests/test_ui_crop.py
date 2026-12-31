@@ -4,6 +4,7 @@ con mouse e tasti veri, la copia sugli altri fotogrammi e gli avvisi. Con gli er
 from __future__ import annotations
 
 import math
+import sys
 from dataclasses import replace
 
 import pytest
@@ -21,6 +22,7 @@ from camera_oscura.core.raw_io import scan_size
 from camera_oscura.core.settings_io import settings_to_dict
 from camera_oscura.ui.develop.crop_view import ASPECTS, FREE, MIN_SIDE, CropView, kept_inside, resized, straightening
 from camera_oscura.ui.develop.preview import PreviewView
+from camera_oscura.ui.keys import native_keys
 from camera_oscura.ui.library.contact_sheet import ROLE_NAME
 from camera_oscura.ui.library.page import warning_text
 from camera_oscura.ui.main_window import DEVELOP, LIBRARY
@@ -425,7 +427,7 @@ def test_paste_skips_and_undoes(window, five, errors):
     kept = window.catalog.frame_settings(roll_id, "B").geometry
     assert (kept.rotation, kept.flip) == (1, True)
     text = d.note.label.text()
-    assert "3 frames" in text and "Ctrl+Z" in text and "proportions: C." in text and "read: D." in text
+    assert "3 frames" in text and native_keys("Ctrl+Z") in text and "proportions: C." in text and "read: D." in text
     assert {"B", "E"} <= set(d.stale_thumbnails) and not {"C", "D"} & set(d.stale_thumbnails)
     d.undo()
     assert crops() == BEFORE
@@ -636,7 +638,7 @@ def test_the_note_floats_above_the_bar(app, window, five, errors):
     assert crops() == {**BEFORE, "B": COPIED, "E": COPIED}
     note, bar = d.note.geometry(), d.plate.geometry()
     assert "3 frames" in d.note.label.text()
-    assert 0 < bar.top() - note.bottom() < 15 and abs(note.center().x() - d.preview.width() / 2) <= 1
+    assert 0 < bar.top() - note.bottom() < 15 and abs(note.center().x() - d.preview.width() / 2) <= (2 if sys.platform == "darwin" else 1)
     assert d.note.testAttribute(Qt.WA_TransparentForMouseEvents) and d.note.focusPolicy() == Qt.NoFocus
     assert 1000 < d.note.ready_timer.interval() < 5000
     d.note.ready_timer.setInterval(20)

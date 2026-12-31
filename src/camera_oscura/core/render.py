@@ -62,6 +62,13 @@ dentro. NON cambia i colori: livelli ed esposizione di base si misurano come se 
 Fa eccezione il fotogramma che il rilevamento non trova o scarta, ma con il ritaglio che c'era
 all'ultima misura del rullino (Scan.measured_crop): i colori cambiano solo rimisurando.
 
+Fotogramma non trovato e nessun ritaglio
+----------------------------------------
+Livelli, esposizione di base e margine delle luci si misurano sulla parte CENTRALE della
+scansione (CENTER, se Scan.center_levels). Su tutta la scansione comanda il supporto nero,
+che invertito è la luce più forte: la foto diventa azzurra e nel DNG scende così in basso
+che nei 16 bit le restano poche decine di livelli (a chiazze in Lightroom).
+
 Luci oltre il bianco
 -------------------------------
 Il positivo non ha tagli: le luci possono superare il bianco (1), ma i 16 bit del DNG
@@ -148,6 +155,11 @@ EXPOSURE_TARGET = MIDDLE_GREY
 # Percentuale massima dei pixel del fotogramma che può restare oltre il massimo
 # del DNG (polvere e punti neri del negativo, bianchi comunque). Scelta di partenza.
 LOST_BUDGET_PERCENT = 0.01
+# Fotogramma non trovato: la parte della scansione su cui si misura (centrata, stessa quota sui
+# due lati). Sulle scansioni provate tra 70% e 90% il risultato è quasi lo stesso.
+CENTER = ManualCrop(0.5, 0.5, 0.8, 0.8)
+# Stop di margine in più per le luci che stanno fuori dalla parte centrale
+CENTER_EXTRA_HEADROOM = 1
 # Campione per misurare le luci: circa un milione di pixel del fotogramma
 _SAMPLE_PIXELS = 1_000_000
 
@@ -178,6 +190,8 @@ class Scan:
     - roll: l'analisi del rullino, se c'è.
     - measured_crop: il ritaglio manuale usato dalla misura del rullino al posto del
       fotogramma non trovato; mai quello che l'utente sta cambiando.
+    - center_levels: fotogramma non trovato e senza ritaglio, si misura sulla parte centrale.
+      Falso nei rullini misurati prima: restano com'erano fino alla rimisura.
     """
 
     pixels: np.ndarray
@@ -187,6 +201,7 @@ class Scan:
     flat: FlatField | None = None
     roll: RollAnalysis | None = None
     measured_crop: ManualCrop | None = None
+    center_levels: bool = False
 
 
 @dataclass(frozen=True)
@@ -288,6 +303,11 @@ def convert(scan: Scan, settings: Settings, destination: str = DEST_PREVIEW) -> 
     else:
         top = _frame_top(prophoto, plan, framing_in_pixels)
     highlights = _highlight_stats(top, exposure)
+    if measure_geometry.manual_crop is CENTER and settings.geometry.manual_crop is None:
+        # Mai più margine che su tutta la scansione: senza bordi neri la scala resta quella
+        center = _center_top(prophoto)
+        k = _highlight_stats(center, exposure).headroom_stops + CENTER_EXTRA_HEADROOM
+        highlights = _highlight_stats(center, exposure, min(k, highlights.headroom_stops))
     if not framing_in_pixels and highlights.headroom_stops:
         k = highlights.headroom_stops
         prophoto *= np.float32(2.0**-k)  # potenza di 2: esatta
@@ -354,11 +374,22 @@ def _frame_top(image: np.ndarray, plan: GeometryPlan, turned: bool) -> np.ndarra
     return channel_max(image[::step, ::step])[inside]
 
 
+def _center_top(image: np.ndarray) -> np.ndarray:
+    """Il canale più alto dei pixel della parte centrale (CENTER) della scansione intera.
+    Centrata e con la stessa quota sui due lati: rotazione e Rifletti non la cambiano."""
+    height, width = image.shape[:2]
+    y, x = round(height * (1 - CENTER.height) / 2), round(width * (1 - CENTER.width) / 2)
+    part = image[y:height - y, x:width - x]
+    step = _sample_step(part.shape[0] * part.shape[1])
+    return channel_max(part[::step, ::step]).ravel()
+
+
 def _measure_geometry(scan: Scan, settings: Settings) -> GeometrySettings:
     """La geometria del fotogramma su cui si misurano i livelli: senza il ritaglio manuale
     dell'utente, così ritagliare non cambia i colori."""
     found = scan.detection is not None and scan.detection.found
-    return replace(settings.geometry, manual_crop=None if found else scan.measured_crop)
+    unfound = scan.measured_crop or (CENTER if scan.center_levels else None)
+    return replace(settings.geometry, manual_crop=None if found else unfound)
 
 
 def _measures_the_frame(scan: Scan, settings: Settings) -> bool:
@@ -469,13 +500,15 @@ def _sample_step(area: float) -> int:
     return max(1, int(np.sqrt(area / _SAMPLE_PIXELS)))
 
 
-def _highlight_stats(top: np.ndarray, exposure: float) -> HighlightStats:
+def _highlight_stats(top: np.ndarray, exposure: float, headroom: int | None = None) -> HighlightStats:
     """Scala e stima delle luci dal canale più alto dei pixel del fotogramma (`top`, nella
-    scala della conversione: bianco 1) e dall'esposizione di base."""
+    scala della conversione: bianco 1) e dall'esposizione di base. `headroom`: gli stop di
+    margine, se già decisi."""
     if top.size == 0:
         return HighlightStats(0.0, 0.0, 0)
-    peak = float(np.percentile(top, 100 - LOST_BUDGET_PERCENT))
-    headroom = max(0, math.ceil(math.log2(peak))) if peak > 1.0 else 0
+    if headroom is None:
+        peak = float(np.percentile(top, 100 - LOST_BUDGET_PERCENT))
+        headroom = max(0, math.ceil(math.log2(peak))) if peak > 1.0 else 0
     lost = top > np.float32(2.0**headroom)
     above_white = top * np.float32(2.0**exposure) > 1.0
     return HighlightStats(

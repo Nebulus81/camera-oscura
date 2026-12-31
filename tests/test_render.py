@@ -10,6 +10,8 @@ riferimento senza la geometria di sviluppo.
 
 from pathlib import Path
 
+import sys
+
 import numpy as np
 import pytest
 from render_reference import (
@@ -59,6 +61,15 @@ def _scan(use_flat=True, use_roll=True) -> Scan:
     )
 
 
+def same_pixels(actual, expected):
+    """Bit per bit su Windows. Sul Mac (ARM) numpy arrotonda in altro modo l'ultima cifra di circa il 2%
+    dei valori (differenza massima misurata 4,2e-07): lì basta 1e-6."""
+    if sys.platform == "win32":
+        np.testing.assert_array_equal(actual, expected)
+    else:
+        np.testing.assert_allclose(actual, expected, rtol=0, atol=1e-6)
+
+
 # ---------------------------------------------------------------------------
 # La tabella delle destinazioni
 # ---------------------------------------------------------------------------
@@ -80,7 +91,7 @@ def test_adjustments_identical_to_before(case):
     converted = adjustments.apply(positive_image(), settings.adjustments, stage=STAGE_CONVERSION)
     for destination in (DEST_JPEG, DEST_TIFF, DEST_PREVIEW):
         out = develop(converted, settings, destination)
-        np.testing.assert_array_equal(out.pixels, REFERENCE[f"adjust_{case}"])
+        same_pixels(out.pixels, REFERENCE[f"adjust_{case}"])
         assert out.xmp == {}
 
 
@@ -97,8 +108,8 @@ def test_conversion_identical_to_before(case):
                         use_roll_levels=ticked, rendering_profile=None)
     expected = REFERENCE[f"convert_{case}"]
     for destination in (DEST_JPEG, DEST_TIFF, DEST_PREVIEW):
-        np.testing.assert_array_equal(convert(scan, settings, destination).pixels, expected)
-    np.testing.assert_array_equal(convert(scan, settings).pixels, expected)
+        same_pixels(convert(scan, settings, destination).pixels, expected)
+    same_pixels(convert(scan, settings).pixels, expected)
 
 
 @pytest.mark.parametrize("case", sorted(conversion_cases()))
@@ -119,7 +130,7 @@ def test_dng_conversion_is_the_reference_before_turning(case):
         plain = Settings(sample_profile(), use_roll_levels=ticked, rendering_profile=None)
         expected = convert(scan, plain, DEST_TIFF).pixels
         assert dng.framing.has_crop and dng.framing.angle == pytest.approx(-3.0)
-    np.testing.assert_array_equal(_conversion_scale(dng), expected)
+    same_pixels(_conversion_scale(dng), expected)
 
 
 def _conversion_scale(dng):
@@ -174,7 +185,7 @@ def test_jpeg_has_everything_in_the_pixels():
     gained = converted * np.float32(2.0**exposure)
     developed = adjustments.apply(gained, SLIDERS, stage=STAGE_DEVELOPMENT)
     expected = settings.rendering_profile.apply(developed, highlights=highlight_shoulder.compress)
-    np.testing.assert_array_equal(jpeg.pixels, expected)
+    same_pixels(jpeg.pixels, expected)
     assert jpeg.xmp == {}
     assert jpeg.baseline_exposure == 0.0 and jpeg.rendering_profile is None  # già nei pixel
 

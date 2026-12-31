@@ -18,7 +18,7 @@
   },
   "aspect_tolerance": 0.055,
   "min_kept_film": 0.4,
-  "second_attempt_note": "When the first crop is rejected, a second attempt takes the frame from the first to the last column and row of picture, stepping over uniform areas taken for film base, and must pass the same rule; a crop found this way carries a warning asking to check it. ON: on the test files it recovers a whole frame (CineStill 11); it can still cut a little of the picture when a uniform area touches the frame edge (CineStill 10: 6% at the bottom), which the warning points out. Without a credible second crop the whole scan is used, as before.",
+  "second_attempt_note": "When the first crop is rejected, a second attempt takes the frame from the first to the last column and row of picture, stepping over uniform areas taken for film base, and must pass the same rule; a crop found this way carries a warning asking to check it. ON: on the sample scans it recovers a whole frame; it can still cut a little of the picture when a uniform area touches the frame edge (6% at the bottom in one sample), which the warning points out. Without a credible second crop the whole scan is used.",
   "second_attempt": true
  }
 }

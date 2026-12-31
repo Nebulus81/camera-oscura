@@ -6,8 +6,9 @@ requests are welcome, answers may take a few days.
 ## Reporting a problem
 
 Open an issue at https://github.com/Nebulus81/camera-oscura/issues with: what you did,
-what you expected, what happened, your Windows version, your camera and RAW format. If
-the app showed an error, attach `%APPDATA%\CameraOscura\error.log`. Please do not attach
+what you expected, what happened, your Windows or macOS version, your camera and RAW format. If
+the app showed an error, attach `%APPDATA%\CameraOscura\error.log` (on a Mac
+`~/.config/CameraOscura/error.log`). Please do not attach
 photos you do not want to make public.
 
 ## Code
@@ -44,8 +45,9 @@ please open an issue to discuss design changes first.
 
 Segnalazioni e proposte sono benvenute (issue e pull request su GitHub:
 https://github.com/Nebulus81/camera-oscura/issues). Per un
-problema: cosa hai fatto, cosa ti aspettavi, cosa è successo, versione di Windows,
-fotocamera e formato RAW, e se c'è il file `%APPDATA%\CameraOscura\error.log`.
+problema: cosa hai fatto, cosa ti aspettavi, cosa è successo, versione di Windows o
+macOS, fotocamera e formato RAW, e se c'è il file `%APPDATA%\CameraOscura\error.log` (sul Mac
+`~/.config/CameraOscura/error.log`).
 
 **Tarature e profili pellicola:** chi manda una taratura o un profilo pellicola lo
 cede al progetto, che lo include e lo distribuisce con le sue licenze, con il credito

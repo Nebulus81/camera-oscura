@@ -2,8 +2,8 @@
 
 File: resources/themes/<id>.json (schema versionato), uno per tema. Colori ("token") in due
 gruppi, controllati da due test diversi:
-- i 21 di partenza (docs/design/mockup/mockup.css, classi .dark e .light);
-- i 7 dell'interfaccia "Provino" (docs/design/mockup/provino.css) solo per il
+- i 21 di partenza (docs/design/theme-reference/mockup.css, classi .dark e .light);
+- i 7 dell'interfaccia "Provino" (docs/design/theme-reference/provino.css) solo per il
   contrasto: `edge` (bordi dei controlli ≥ 3:1), `ok_text`, `hover_bg` / `hover_ink` (pulsante
   con il mouse sopra), `paper` (carta del provino), `neutral`, `film_accent` (fotogramma
   corrente sulla pellicola nera).

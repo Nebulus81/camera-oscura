@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import sys
 import time
 from pathlib import Path
 
@@ -13,7 +14,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import pytest
 from PySide6.QtCore import QSettings, Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtWidgets import QApplication, QLineEdit, QMessageBox
 
 from camera_oscura.catalog.catalog import PICK, REJECT
 from camera_oscura.core.roll_batch import ImportSession, import_roll_data
@@ -173,6 +174,44 @@ def test_delete_on_roll_list_still_removes_the_roll(window, tmp_path, monkeypatc
     QTest.keyClick(lib.roll_list, Qt.Key_Delete)
     assert len(asked) == 1 and "Remove “Venice” from the catalog?" in asked[0]
     assert _snapshot(window, roll_id) == before  # Annulla: rullino, fotogrammi, misure identici
+
+
+@pytest.mark.parametrize("system, works", [("darwin", True), ("win32", False)])
+def test_backspace_removes_only_on_the_mac(app, tmp_path, monkeypatch, system, works):
+    """Sul Mac il tasto ⌫ vale come Canc (che lì è fn+⌫), con le stesse conferme; su Windows resta
+    senza effetto. ERRORE VOLUTO: in un campo di testo ⌫ cancella solo il testo."""
+    monkeypatch.setattr(sys, "platform", system)  # i tasti si collegano quando nasce la finestra
+    window = MainWindow(QSettings(str(tmp_path / "prefs.ini"), QSettings.IniFormat))
+    window.library.auto_resume = False
+    try:
+        lib = window.library
+        roll_id = _busy_roll(window, tmp_path)
+        before = _snapshot(window, roll_id)
+        frames, rolls = [], []
+        monkeypatch.setattr(QMessageBox, "exec", lambda box: frames.append(box.text()) or 0)
+        monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: rolls.append(a[2]) or QMessageBox.Cancel)
+        _active(window)
+        lib.sheet.setFocus()
+        _select(lib.sheet, [2])
+        for key in (Qt.Key_Backspace, Qt.Key_Delete):
+            QTest.keyClick(lib.sheet, key)
+        assert len(frames) == 1 + works and all("“C”" in text for text in frames) and rolls == []
+        lib.roll_list.setFocus()
+        for key in (Qt.Key_Backspace, Qt.Key_Delete):
+            QTest.keyClick(lib.roll_list, key)
+        assert len(rolls) == 1 + works and all("“Venice”" in text for text in rolls)
+        asked = len(frames), len(rolls)
+        for parent in (lib.sheet, lib.roll_list, lib):  # anche dentro il provino e l'elenco
+            field = QLineEdit("abc", parent)
+            field.show()
+            field.setFocus()
+            QTest.keyClick(field, Qt.Key_Backspace)
+            assert field.text() == "ab"
+        assert (len(frames), len(rolls)) == asked
+        assert _snapshot(window, roll_id) == before  # sempre Annulla: niente è cambiato
+    finally:
+        window.close()
+        window.deleteLater()
 
 
 @pytest.mark.parametrize("answer", [QMessageBox.Cancel, QMessageBox.Yes])

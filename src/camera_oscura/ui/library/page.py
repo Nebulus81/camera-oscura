@@ -14,6 +14,7 @@ import math
 import os
 import re
 import sqlite3
+import sys
 from collections import OrderedDict
 from pathlib import Path
 
@@ -126,6 +127,9 @@ def warning_text(code: str) -> str:
             "warnings", "No frame is suitable for the Roll levels: each frame uses its own levels."),
         "roll_bad_axis": QCoreApplication.translate(
             "warnings", "The Roll levels did not look reliable: each frame uses its own levels."),
+        "session_own_levels": QCoreApplication.translate(
+            "warnings", "The film base measured for this session looks wrong: each of its frames uses its "
+                        "own levels."),
         "no_session_base": QCoreApplication.translate(
             "warnings", "No film base for this session: this frame cannot be converted."),
         "scan_missing": QCoreApplication.translate(
@@ -369,6 +373,14 @@ def widget_shortcut(key, widget: QWidget, slot) -> QShortcut:
     shortcut.setContext(Qt.WidgetShortcut)
     shortcut.activated.connect(slot)
     return shortcut
+
+
+def remove_shortcut(widget: QWidget, slot) -> None:
+    """Il tasto che toglie: Canc; sul Mac, dove Canc è fn+⌫, anche ⌫ da solo. Con il cursore in un
+    campo di testo non scatta: vale solo con il focus su `widget`."""
+    shortcut = widget_shortcut(QKeySequence.Delete, widget, slot)
+    if sys.platform == "darwin":
+        shortcut.setKeys([*shortcut.keys(), QKeySequence(Qt.Key_Backspace)])
 
 
 def remove_frames_text(count: int) -> str:
@@ -778,7 +790,7 @@ class LibraryPage(QWidget):
         self.roll_list.setItemDelegate(self.roll_delegate)
         self.roll_list.setContextMenuPolicy(Qt.CustomContextMenu)
         self.roll_list.customContextMenuRequested.connect(self._roll_menu)
-        widget_shortcut(QKeySequence.Delete, self.roll_list, lambda: self.remove_current_roll())
+        remove_shortcut(self.roll_list, lambda: self.remove_current_roll())
         widget_shortcut(QKeySequence(Qt.Key_F2), self.roll_list, lambda: self.rename_current_roll())
         self.roll_list.setVerticalScrollMode(QListWidget.ScrollPerPixel)
         col.addWidget(self.roll_list)  # alta quanto le buste (reload_rolls): il riepilogo subito sotto
@@ -903,7 +915,7 @@ class LibraryPage(QWidget):
         self.sheet.setContextMenuPolicy(Qt.CustomContextMenu)
         self.sheet.customContextMenuRequested.connect(self._frame_menu)
         # Canc sul provino toglie i fotogrammi; sull'elenco dei rullini resta "togli il rullino"
-        widget_shortcut(QKeySequence.Delete, self.sheet, lambda: self.remove_frames())
+        remove_shortcut(self.sheet, lambda: self.remove_frames())
         self.size_slider.valueChanged.connect(self.sheet.set_zoom)
         self.empty = QLabel(self.tr("No rolls yet.\nImport the scans of a roll to see its contact sheet."))
         self.empty.setObjectName("placeholder")
