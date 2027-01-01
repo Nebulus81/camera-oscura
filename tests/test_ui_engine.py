@@ -5,6 +5,7 @@ variabile d'ambiente sbagliata). Piattaforma offscreen; nessun modulo compilato 
 from __future__ import annotations
 
 import os
+import sys
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -42,6 +43,8 @@ def no_rust(monkeypatch):
 
 
 def _dialog(prefs):
+    if sys.platform == "darwin":
+        pytest.skip("sul Mac la pagina Avanzate non c'è: lo controlla test_mac.py")
     window = MainWindow(prefs)
     dialog = SettingsDialog(window)
     dialog.open_page(PAGE_ADVANCED)
